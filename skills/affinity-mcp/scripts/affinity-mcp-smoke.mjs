@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, realpathSync } from "node:fs";
-import { basename, isAbsolute, join, resolve } from "node:path";
+import { readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
 import { parseArgs, promisify } from "node:util";
 
 function rpcErrorMessage(error) {
@@ -29,14 +29,55 @@ function preambleToolError(content) {
   return "No safe error detail available.";
 }
 
+function fullyQualified(path) {
+  return isAbsolute(path) && (process.platform !== "win32" || parse(path).root.length > 1);
+}
+
+function resolveDirectory(path, label) {
+  try { return realpathSync.native(path); }
+  catch (error) { throw new Error("Cannot resolve " + label + " (" + error.code + ")"); }
+}
+
+function sameFile(actual, expected) {
+  if (actual === expected) return true;
+  try {
+    const a = statSync(actual, { bigint: true });
+    const b = statSync(expected, { bigint: true });
+    return a.ino !== 0n && a.dev === b.dev && a.ino === b.ino;
+  } catch { return false; }
+}
+
+function matchesProxyLayout(proxyPath, pluginRoot, layout) {
+  let path = proxyPath;
+  const caseVariants = [];
+  for (const part of layout.split("/").reverse()) {
+    const name = basename(path);
+    const parent = dirname(path);
+    if (name !== part) {
+      if (name.toLowerCase() !== part) return false;
+      caseVariants.push([path, join(parent, part)]);
+    }
+    path = parent;
+  }
+  if (!sameFile(path, pluginRoot)) return false;
+  if (caseVariants.every(([actual, expected]) => sameFile(actual, expected))) return true;
+  // The name fits an installed layout. Distinguish a missing script from a different existing file.
+  try { statSync(proxyPath); }
+  catch (error) { throw new Error("Cannot read proxy script (" + error.code + ")"); }
+  return false;
+}
+
 export async function checkInstalledConnection(root, configuration, timeoutMs = 60000) {
-  assert.ok(typeof root === "string" && isAbsolute(root), "--plugin-root must be an absolute directory");
+  assert.ok(typeof root === "string" && fullyQualified(root), "--plugin-root must be an absolute directory");
   assert.ok(["codex", "shared"].includes(configuration), "--config must be codex or shared");
   assert.ok(Number.isInteger(timeoutMs) && timeoutMs > 0, "Invalid check timeout");
-  const pluginRoot = realpathSync(root);
+  const pluginRoot = resolveDirectory(root, "plugin root");
   const readJson = file => {
-    try { return JSON.parse(readFileSync(join(pluginRoot, file), "utf8")); }
+    let value;
+    try { value = JSON.parse(readFileSync(join(pluginRoot, file), "utf8")); }
     catch (error) { throw new Error("Cannot read " + file + " (" + (error.code || "invalid JSON") + ")"); }
+    assert.ok(value !== null && typeof value === "object" && !Array.isArray(value), "Expected a JSON object in " + file);
+    return value;
   };
   const manifest = readJson(configuration === "codex" ? ".codex-plugin/plugin.json" : ".claude-plugin/plugin.json");
   const launch = (configuration === "codex" ? manifest : readJson(".mcp.json")).mcpServers?.["affinity-by-canva"];
@@ -47,20 +88,33 @@ export async function checkInstalledConnection(root, configuration, timeoutMs = 
   const expand = value => {
     assert.equal(typeof value, "string", "Launcher values must be strings");
     const variable = "$" + "{CLAUDE_PLUGIN_ROOT}";
-    assert.ok(!/\$\{[^}]*\}/.test(value.replaceAll(variable, "")), "Unknown launcher variable");
-    return value.replaceAll(variable, () => pluginRoot);
+    const shared = configuration === "shared";
+    assert.ok(!/\$\{[^}]*\}/.test(shared ? value.replaceAll(variable, "") : value), "Unknown launcher variable");
+    return shared ? value.replaceAll(variable, () => pluginRoot) : value;
   };
   const command = expand(launch.command);
   assert.ok(["node", "node.exe"].includes(basename(command).toLowerCase()) &&
-    (isAbsolute(command) || command === "node" || command === "node.exe"), "Only a Node launcher is supported");
-  const cwd = resolve(pluginRoot, expand(launch.cwd ?? "."));
-  assert.equal(cwd, pluginRoot, "Only the plugin root cwd is supported");
+    (fullyQualified(command) || command === "node" || command === "node.exe"), "Only a Node launcher is supported");
   const args = launch.args.map(expand);
-  const proxyPath = resolve(cwd, args[0]);
+  let cwd;
+  if (configuration === "codex") {
+    if (launch.cwd != null) {
+      const configured = expand(launch.cwd);
+      assert.ok(!parse(configured).root || fullyQualified(configured), "Only the plugin root cwd is supported");
+      // Let the OS traverse symlinks and .. in the order that the host changes directories.
+      cwd = resolveDirectory(isAbsolute(configured) ? configured : pluginRoot + sep + configured, "launcher cwd");
+      assert.ok(sameFile(cwd, pluginRoot), "Only the plugin root cwd is supported");
+    }
+    assert.ok(cwd || fullyQualified(args[0]), "Relative proxy path requires a Codex plugin root cwd");
+  } else {
+    assert.ok(launch.cwd === undefined || launch.cwd === ".", "Unsupported shared launcher cwd");
+    assert.ok(fullyQualified(args[0]), "Shared proxy path must be absolute after variable expansion");
+  }
+  const proxyPath = resolve(cwd ?? process.cwd(), args[0]);
   assert.ok([
     "skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs",
     "scripts/affinity-mcp-proxy.mjs",
-  ].some(file => proxyPath === join(pluginRoot, file)), "Unsupported proxy path");
+  ].some(layout => matchesProxyLayout(proxyPath, pluginRoot, layout)), "Unsupported proxy path");
   const env = { ...process.env };
   for (const [key, value] of Object.entries(launch.env)) {
     if (process.platform === "win32") {
@@ -70,7 +124,10 @@ export async function checkInstalledConnection(root, configuration, timeoutMs = 
     }
     env[key] = expand(value);
   }
-  const proxySha256 = createHash("sha256").update(readFileSync(proxyPath)).digest("hex");
+  let proxyBytes;
+  try { proxyBytes = readFileSync(proxyPath); }
+  catch (error) { throw new Error("Cannot read proxy script (" + error.code + ")"); }
+  const proxySha256 = createHash("sha256").update(proxyBytes).digest("hex");
   const deadline = Date.now() + timeoutMs;
   let nodeVersion;
   try {
@@ -83,8 +140,8 @@ export async function checkInstalledConnection(root, configuration, timeoutMs = 
     throw new Error("Node version probe failed (" + (error.code || "invalid output") + ")");
   }
 
-  let stage = "launch", failure, fatalError, closing = false, stderr = "";
-  let buffer = Buffer.alloc(0), receivedBytes = 0, id = 0;
+  let stage = "launch", failure, fatalError, cleanupError, closing = false, stderr = "";
+  let buffer = Buffer.alloc(0), remainingBytes = 8 * 1024 * 1024, id = 0;
   const pending = new Map();
   const child = spawn(command, args, { cwd, env, shell: false, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
   const fail = error => {
@@ -106,12 +163,10 @@ export async function checkInstalledConnection(root, configuration, timeoutMs = 
     if (stderr.length > 1024 * 1024) fail(new Error("Proxy diagnostics exceeded the check limit"));
   });
   child.stdout.on("data", chunk => {
-    receivedBytes += chunk.length;
-    if (receivedBytes > 8 * 1024 * 1024) {
-      fail(new Error("Proxy output exceeded the check limit"));
-      return;
-    }
-    buffer = Buffer.concat([buffer, chunk]);
+    if (fatalError) return;
+    const accepted = chunk.subarray(0, remainingBytes);
+    remainingBytes -= accepted.length;
+    buffer = Buffer.concat([buffer, accepted]);
     try {
       let end;
       while ((end = buffer.indexOf("\n")) >= 0) {
@@ -128,6 +183,7 @@ export async function checkInstalledConnection(root, configuration, timeoutMs = 
     } catch {
       fail(new Error("Invalid or unexpected proxy output"));
     }
+    if (accepted.length < chunk.length) fail(new Error("Proxy output exceeded the check limit"));
   });
   const overallTimer = setTimeout(() => fail(new Error("Connection check timed out")), Math.max(1, deadline - Date.now()));
   const rpc = (method, params) => {
@@ -182,9 +238,16 @@ export async function checkInstalledConnection(root, configuration, timeoutMs = 
         preambleToolError(preamble.content));
     }
     assert.ok(Array.isArray(preamble?.content), "Missing preamble content");
-    const textBlocks = preamble.content.filter(item => item.type === "text");
-    assert.ok(textBlocks.every(item => typeof item.text === "string"), "Invalid preamble text content");
-    const text = textBlocks.map(item => item.text).join("\n");
+    const textParts = [];
+    for (const block of preamble.content) {
+      assert.ok(block !== null && typeof block === "object" && !Array.isArray(block) &&
+        typeof block.type === "string" && block.type.trim().length > 0, "Invalid preamble content block");
+      if (block.type === "text") {
+        assert.ok(typeof block.text === "string", "Invalid preamble text content");
+        textParts.push(block.text);
+      }
+    }
+    const text = textParts.join("\n");
     // shortcut: observed preamble shape; reverify these markers when Affinity changes its SDK prose.
     assert.ok(/JavaScript SDK for the Affinity(?: by Canva)? application/i.test(text) &&
       /require\s*\(\s*['"]\/document(?:\.js)?['"]\s*\)/.test(text) &&
@@ -193,20 +256,18 @@ export async function checkInstalledConnection(root, configuration, timeoutMs = 
     failure = error;
   } finally {
     clearTimeout(overallTimer);
+    if (!failure) stage = "cleanup";
     closing = true;
     child.stdin.end();
     let exit = await waitForClose(2000);
     if (!exit) {
       child.kill("SIGKILL");
       exit = await waitForClose(2000);
-      if (!failure) stage = "cleanup";
-      failure ||= new Error(exit ? "Proxy did not exit cleanly on stdin EOF" : "Proxy cleanup failed");
+      cleanupError = new Error(exit ? "Proxy did not exit cleanly on stdin EOF" : "Proxy cleanup failed");
     } else if (exit.code !== 0) {
-      failure ||= new Error("Proxy exited unsuccessfully");
+      cleanupError = new Error("Proxy exited unsuccessfully");
     }
   }
-  failure ||= fatalError;
-  if (buffer.length) failure ||= new Error("Incomplete proxy output after close");
   const fallback = stderr.includes("Affinity discovery unavailable; using fallback tools:");
   if (fallback) {
     const diagnostic = "Discovery used fallback tools; online discovery was not verified";
@@ -217,6 +278,8 @@ export async function checkInstalledConnection(root, configuration, timeoutMs = 
       failure = new Error(diagnostic);
     }
   }
+  failure ||= fatalError || cleanupError;
+  if (buffer.length) failure ||= new Error("Incomplete proxy output after close");
   if (failure) throw Object.assign(failure, { stage });
   return {
     status: "PASS", pluginRoot, configuration, pluginVersion: manifest.version,

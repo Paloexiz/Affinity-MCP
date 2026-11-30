@@ -200,7 +200,7 @@ class AffinitySseClient {
     const initialized = await this.request("initialize", {
       protocolVersion: AFFINITY_PROTOCOL_VERSION,
       capabilities: {},
-      clientInfo: { name: "affinity-mcp-proxy", version: "0.5.5-dev.3" },
+      clientInfo: { name: "affinity-mcp-proxy", version: "0.5.5-dev.4" },
     });
     if (this.streamError) throw this.streamError;
     if (typeof initialized.protocolVersion !== "string" || !isObject(initialized.capabilities) ||
@@ -530,7 +530,7 @@ async function handleMessage(message) {
         sendResult(message.id, {
           protocolVersion: CLIENT_PROTOCOL_VERSION,
           capabilities: { tools: {} },
-          serverInfo: { name: "affinity-mcp", version: "0.5.5-dev.3" },
+          serverInfo: { name: "affinity-mcp", version: "0.5.5-dev.4" },
           instructions:
             "Use Affinity by Canva through its local MCP server. Read read_sdk_documentation_topic with filename 'preamble' before writing or executing scripts.",
         });

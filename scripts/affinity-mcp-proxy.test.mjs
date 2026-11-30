@@ -1109,6 +1109,9 @@ try {
   const rpcFailure = "FAIL tools/call: JSON-RPC error -32603 ";
   for (const config of ["codex", "shared"]) {
     for (const [mode, content, expected] of [
+      ...[null, 42, [], { text: privateText }, { type: 42 }, { type: "" }, { type: " " }].map(block => [
+        "normal", [{ type: "text", text: preambleText }, block], "FAIL tools/call: Invalid preamble content block",
+      ]),
       ["connect_http", undefined, rpcFailure + "(phase=connect, outcome=not_submitted) (" + fallbackDiagnostic + ")"],
       ["endpoint_invalid", undefined, rpcFailure + "(phase=endpoint, outcome=not_submitted) (" + fallbackDiagnostic + ")"],
       ["smoke_post_failure", undefined, rpcFailure + "(phase=post, outcome=unknown)"],

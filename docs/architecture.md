@@ -1,6 +1,6 @@
 # Affinity MCP 架构说明
 
-本页以仓库中的[代理源码](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)和插件清单为依据；当前插件标识 `0.5.5-dev.3`。工作区改动不等于已发布新版本；SDK 操作在不同构建上的差异见 [SDK 索引](sdk/README.md)。
+本页以仓库中的[代理源码](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)和插件清单为依据；当前插件标识 `0.5.5-dev.4`。工作区改动不等于已发布新版本；SDK 操作在不同构建上的差异见 [SDK 索引](sdk/README.md)。
 
 ## 目标和边界
 
@@ -182,7 +182,11 @@ SSE 回归覆盖 LF、裸 CR、跨读取边界的 CRLF、混合行结束符、�
 
 [可选连接检查](../skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs)独立于普通回归，使用选定安装副本的 Codex 配置或共用启动配置，只执行初始化、分页发现和读取 preamble。检查器核对所选清单、启动配置和代理版本一致性，拒绝不受支持的代理路径和缺少所选清单的单独 Skill；它不核对完整安装文件集合或文件完整性。回归夹具包含两套清单、市场索引、Skill/references/运行脚本、清单资源和署名文件，从夹具的检查器入口在另一工作目录执行；夹具核对插件版本和代理文件的精确 hash，这不是实际安装副本的完整性验证。
 
-分页 cursor 作为不透明字符串原样传递，空字符串也继续分页；只有 nextCursor 缺失才结束，非字符串或重复 cursor 明确失败。检查器复用既有 stderr 降级诊断，并在子进程关闭后检查。RPC 错误、工具错误、内容缺失/不匹配、超时及清理异常都不能通过。Node 版本按所选启动命令、环境和工作目录取得；插件版本与代理 hash 分开记录。没有应用构建或平台时保留空值，不把插件身份当应用身份。模拟服务还覆盖两种配置下的空串分页、非法或重复 cursor、错误、降级、超时和清理分支。真实命令与边界见 [README](../README.zh-cn.md#检查真实安装连接)及 [MCP 分页规范](https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/pagination)。
+检查器按所选启动配置定位代理。Codex 的相对脚本路径要求清单显式指定 `cwd`。该目录须能按文件系统的实际路径进入，并指向插件根目录。省略 `cwd` 时须提供完整的绝对脚本路径。共用配置通过 `${CLAUDE_PLUGIN_ROOT}` 或完整的绝对路径定位脚本，子进程沿用调用者工作目录。共用检查只接受省略 `cwd` 或写成 `.` 的配置。Windows 上，以单个路径分隔符开头、没有盘符的路径仍依赖当前驱动器。两种配置都接受当前及旧版的代理布局。检查器核对安装目录的文件系统身份。布局中的路径分量只有大小写差异时，两个拼写须指向同一目录或文件。检查器按配置中的拼写把脚本参数传给 Node，随包 ES 模块的入口使用 `.mjs` 后缀。参见 [Codex 本地插件 cwd 解析](https://github.com/openai/codex/blob/39e7013b3fe7639f6f64e5dd3c0f9ed16729dc4c/codex-rs/codex-mcp/src/plugin_config.rs#L325-L333)和 [Claude Code 插件变量](https://code.claude.com/docs/en/plugins/manifest-reference#environment-variables)。
+
+运行 `node --test scripts/affinity-mcp-smoke.test.mjs` 可单独核对所选配置、子进程启动及退出诊断。所选配置文件顶层须为 JSON 对象。安装目录、启动工作目录或代理文件读取失败时，诊断保留文件系统错误码并省略绝对路径。
+
+分页 cursor 作为不透明字符串原样传递，空字符串也继续分页；只有 nextCursor 缺失才结束，非字符串或重复 cursor 明确失败。检查器复用既有 stderr 降级诊断，并在子进程关闭后检查。RPC 错误、工具错误、内容缺失/不匹配、超时及清理异常都不能通过。成功读取 preamble 后，非零退出、强制终止、额外的完整行或未写完的输出均报告 `cleanup`，即使额外行与最后一条响应在同一次读取中到达。标准输出有 8 MiB 的累计上限。若最后一条有效响应连同换行都在限额内，随后的超限输出归入 `cleanup`。若发现使用了备用工具列表，清理失败时仍报告 `tools/list`。若 preamble 读取本身失败，则保留 `tools/call` 的诊断，并附上已发生的发现降级。Node 版本按所选启动命令、环境和工作目录取得；插件版本与代理 hash 分开记录。没有应用构建或平台时保留空值，不把插件身份当应用身份。[连接检查 CLI 回归](../scripts/affinity-mcp-smoke.test.mjs)使用临时安装目录和 stdio 子进程核对这些诊断；代理集成回归另行覆盖在线分页、降级与握手。真实命令与边界见 [README](../README.zh-cn.md#检查真实安装连接)及 [MCP 分页规范](https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/pagination)。
 
 代理返回 JSON-RPC 错误时，连接检查器显示数值错误码，并分别检查 `error.data.phase` 和 `outcome`。阶段限于 `connect`、`endpoint`、`post`、`response`、`sse`、`upstream`，提交状态限于 `not_submitted`、`unknown`。缺失或不识别的字段会被省略。原始错误正文和 `cause` 不进入检查报告。模拟服务通过两套启动配置验证这六种阶段及两种提交状态。
 
@@ -190,7 +194,7 @@ SSE 回归覆盖 LF、裸 CR、跨读取边界的 CRLF、混合行结束符、�
 
 连接检查器用 Node 的 `import.meta.main` 区分“直接执行”和“作为模块导入”。回归通过真实 CLI 验证两种配置成功时的 JSON、无效参数的非零退出，以及导入时不运行检查。Windows 还覆盖指向同一入口的 namespaced 路径，避免因路径字符串不同而静默退出。[检查器](../skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs)、[Node.js 24 模块入口](https://nodejs.org/docs/latest-v24.x/api/esm.html#importmetamain)。
 
-被声明为文本的 preamble 内容块必须提供字符串 `text`。只要有一个文本块的 text 不是字符串，检查即失败，即使其他块已含全部 preamble 标记。合法文本块按顺序拼接，也允许其他内容类型存在。模拟回归在两种配置下覆盖数组、对象、数字、布尔值、null、text 缺失及它们与合法文本混合的负例；同时验证多个文本块与图像混合的合法内容。非法数组样本还通过临时测试副本的 PID 和退出记录，确认 EOF 后正常退出、无残留子进程。[测试](../scripts/affinity-mcp-proxy.test.mjs)、[MCP TextContent 定义](https://modelcontextprotocol.io/specification/2025-11-25/schema)。
+读取 preamble 成功时，检查器逐块检查响应。每个内容块都必须是 JSON 对象，`type` 必须是至少包含一个非空白字符的字符串。即使其他块已含完整 preamble，混入空值、数字、数组或缺少类型的对象也会使检查以非零状态退出，并显示固定提示 `Invalid preamble content block`。文本块还必须提供字符串 `text`，否则提示 `Invalid preamble text content`。合法文本按顺序拼接，可以和图像等其他类型混排。两套启动配置的回归覆盖了这些输入，也核对了错误输出不会包含原始内容。非法数组文本样本另通过临时测试副本的 PID 和退出记录确认代理在 EOF 后正常退出。[测试](../scripts/affinity-mcp-proxy.test.mjs)、[MCP TextContent 定义](https://modelcontextprotocol.io/specification/2025-11-25/schema)。
 
 这些测试和夹具不能证明真实的 Affinity SDK 功能，也不等于真实市场安装或宿主加载验收；它们没有穷尽备用列表、30 秒 SSE 建连可能遇到的所有网络故障、权限配置或全部协议坏输入。SDK 证据由[构建记录](sdk/README.md)承担，新场景见[验证指南](sdk/verification.md)；不要把模拟服务通过写成“已适配全部功能”。
 

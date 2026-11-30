@@ -2,6 +2,16 @@
 
 English | [简体中文](CHANGELOG.zh-cn.md)
 
+## Unreleased
+
+### 0.5.5-dev.4
+
+#### Fixed
+
+- When a successful SDK preamble response mixed valid text with a value that was not a JSON object or a block without a nonblank string `type`, the connection checker could report success or display a JavaScript error. It now exits with a nonzero status and a fixed diagnostic.
+- With a relative proxy path, the connection checker could accept a configuration that the host could not launch. For a relative path, the Codex check now requires an explicit `cwd` that points to the plugin root and verifies that it can enter that directory. For Claude Code and ZCode, the shared check requires an absolute proxy path after variable expansion and accepts an omitted `cwd` or `.`. If a configuration file contains only `null`, the diagnostic names the file. If the installation directory or proxy script is missing, it reports the filesystem error code and omits the private path.
+- After a successful preamble read, the connection checker could report a tool call failure if the proxy exited unsuccessfully, wrote an extra line, or left incomplete output. It now reports these as cleanup failures. If discovery used the fallback tool list, a subsequent cleanup failure still leaves discovery as the primary failure.
+
 ## 2026-11-27
 
 ### 0.5.5-dev.3

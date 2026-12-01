@@ -2,7 +2,7 @@
 
 English | [简体中文](CHANGELOG.zh-cn.md)
 
-## Unreleased
+## 2026-12-01
 
 ### 0.6.0-dev.1
 
@@ -14,8 +14,6 @@ English | [简体中文](CHANGELOG.zh-cn.md)
 
 - The streamlined Skill entry now groups references by task and links directly to the text and typography guide.
 - After text creation or editing, the Skill now assesses adjustable widths and heights within their constraints by default. It reports wording and formatting, visible layout and overflow, and dimension fit separately. An existing frame may receive only the wording change when its size must stay fixed or a reliable target size or verified resize procedure is unavailable.
-
-## 2026-12-01
 
 ### 0.5.5-dev.5
 

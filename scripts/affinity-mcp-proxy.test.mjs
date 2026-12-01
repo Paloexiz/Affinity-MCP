@@ -56,6 +56,7 @@ const preambleText = "This is a JavaScript SDK for the Affinity by Canva applica
 let session = 0;
 let upstreamMode = "normal";
 let sseProbe;
+let routeProbe;
 let preambleContentOverride;
 let initializeResultOverride;
 let heldPost;
@@ -87,7 +88,12 @@ const server = createServer((req, res) => {
   handling.then(() => requestHandlers.delete(handling));
 });
 async function handleRequest(req, res) {
-  if (req.url === "/sse") {
+  if (routeProbe) routeProbe.requests.push([req.method, req.url]);
+  if (req.method === "GET" && req.url !== (routeProbe?.discovery ?? "/sse")) {
+    res.writeHead(404).end();
+    return;
+  }
+  if (req.method === "GET") {
     if (["connect_http", "smoke_fallback", "smoke_fallback_tool_error"].includes(upstreamMode)) {
       if (upstreamMode === "smoke_fallback") upstreamMode = "normal";
       if (upstreamMode === "smoke_fallback_tool_error") upstreamMode = "smoke_tool_error";
@@ -111,10 +117,11 @@ async function handleRequest(req, res) {
       return;
     }
     const eol = sseProbe?.eol ?? "\r\n";
-    writeSse(res, `event: endpoint${eol}data: /message?session=${session}${eol}${sseProbe?.split ? "\r" : eol}`);
+    const address = routeProbe?.address ?? `/message?session=${session}`;
+    writeSse(res, `event: endpoint${eol}data: ${address}${eol}${sseProbe?.split ? "\r" : eol}`);
     return;
   }
-  const connection = Number(new URL(req.url, "http://localhost").searchParams.get("session"));
+  const connection = routeProbe ? session : Number(new URL(req.url, "http://localhost").searchParams.get("session"));
   if (replyBodyGate?.connection === connection) {
     const gate = replyBodyGate;
     replyBodyGate = undefined;
@@ -126,7 +133,7 @@ async function handleRequest(req, res) {
   const msg = JSON.parse(body);
   const stream = streams.get(connection);
   assert.ok(stream, "A POST requires a session created by the SSE service");
-  assert.equal(req.url, "/message?session=" + connection, "Every POST uses the advertised endpoint path");
+  assert.equal(req.url, routeProbe?.post ?? "/message?session=" + connection, "Every POST uses the advertised endpoint path");
   calls.push(msg);
   if (heldPost && heldPost.method === msg.method) {
     const gate = heldPost;
@@ -911,8 +918,43 @@ async function checkInvalidRequests(framed) {
   }
 }
 
+async function checkBasePaths() {
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const manifest = join(scratch, ".codex-plugin/plugin.json");
+  const original = readFileSync(manifest);
+  const installed = JSON.parse(original);
+  try {
+    for (const [base, discovery, address, post] of [
+      ["", "/sse", "message", "/message"],
+      ["/", "/sse", "message", "/message"],
+      ["/prefix", "/prefix/sse", "message?session=one", "/prefix/message?session=one"],
+      ["/prefix/", "/prefix/sse", "message", "/prefix/message"],
+      ["/prefix", "/prefix/sse", "/message", "/message"],
+      ["/prefix/", "/prefix/sse", origin + "/message", "/message"],
+      ["/prefix", "/prefix/sse", "?session=one", "/prefix?session=one"],
+      ["/prefix/", "/prefix/sse", "?session=one", "/prefix/?session=one"],
+      ["/prefix?session=one", "/prefix/sse?session=one", "#ready", "/prefix?session=one"],
+    ]) {
+      installed.mcpServers["affinity-by-canva"].env.AFFINITY_MCP_BASE_URL = origin + base;
+      writeFileSync(manifest, JSON.stringify(installed));
+      routeProbe = { discovery, address, post, requests: [] };
+      const result = await checkInstalledConnection(scratch, "codex").catch(error => {
+        throw new Error(`Base ${JSON.stringify(base)} received ${JSON.stringify(routeProbe.requests)}`, { cause: error });
+      });
+      assert.equal(result.status, "PASS");
+      const expectedPost = ["POST", post];
+      assert.deepEqual(routeProbe.requests, [["GET", discovery], ...Array(5).fill(expectedPost)]);
+    }
+  } finally {
+    routeProbe = undefined;
+    writeFileSync(manifest, original);
+  }
+  console.log("PASS base URL paths: discovery, relative and absolute endpoints");
+}
+
 let suiteSucceeded = false;
 try {
+  await checkBasePaths();
   await checkStdioDetection();
   await checkSseLineEndings("\r");
   await checkSseLineEndings("\n");

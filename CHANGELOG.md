@@ -2,6 +2,15 @@
 
 English | [简体中文](CHANGELOG.zh-cn.md)
 
+## Unreleased
+
+### 0.5.5-dev.5
+
+#### Fixed
+
+- When an endpoint returned valid SDK preamble text with a string or other non-boolean `isError`, the connection checker could report success. It now exits with a nonzero status and reports the invalid flag type without printing its value.
+- A trailing slash in the configured MCP base URL could send discovery to the wrong path. Omitting the trailing slash from a base URL with a path prefix could also send requests for a directory-relative endpoint to the wrong directory. The proxy now uses the same discovery path with or without the trailing slash and resolves directory-relative endpoints against the configured base directory.
+
 ## 2026-11-30
 
 ### 0.5.5-dev.4

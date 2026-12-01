@@ -233,6 +233,7 @@ export async function checkInstalledConnection(root, configuration, timeoutMs = 
     } while (cursor !== undefined);
     assert.ok(tools.has("read_sdk_documentation_topic"), "Online catalog lacks the preamble reader");
     const preamble = await rpc("tools/call", { name: "read_sdk_documentation_topic", arguments: { filename: "preamble" } });
+    assert.ok(preamble?.isError === undefined || typeof preamble.isError === "boolean", "Invalid preamble isError flag");
     if (preamble?.isError === true) {
       throw new Error("The configured MCP endpoint returned a tool error from read_sdk_documentation_topic for the SDK preamble (isError). " +
         preambleToolError(preamble.content));

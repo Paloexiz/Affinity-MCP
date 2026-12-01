@@ -10,6 +10,12 @@ if (timeoutSetting !== undefined && (!/^\d+$/.test(timeoutSetting) || Number(tim
 }
 const REQUEST_TIMEOUT_MS = timeoutSetting === undefined ? 30000 : Number(timeoutSetting);
 
+function baseDirectoryUrl() {
+  const base = new URL(AFFINITY_BASE_URL);
+  if (!base.pathname.endsWith("/")) base.pathname += "/";
+  return base;
+}
+
 function failure(phase, cause, method) {
   const outcome = method === "tools/call" ? "unknown" : "not_submitted";
   const guidance = outcome === "unknown"
@@ -182,7 +188,9 @@ class AffinitySseClient {
     const timer = setTimeout(() => controller.abort(), 30000);
     let res;
     try {
-      res = await fetch(`${AFFINITY_BASE_URL}/sse`, {
+      const discovery = baseDirectoryUrl();
+      discovery.pathname += "sse";
+      res = await fetch(discovery, {
         headers: { Accept: "text/event-stream" },
         signal: controller.signal,
         redirect: "error",
@@ -200,7 +208,7 @@ class AffinitySseClient {
     const initialized = await this.request("initialize", {
       protocolVersion: AFFINITY_PROTOCOL_VERSION,
       capabilities: {},
-      clientInfo: { name: "affinity-mcp-proxy", version: "0.5.5-dev.4" },
+      clientInfo: { name: "affinity-mcp-proxy", version: "0.5.5-dev.5" },
     });
     if (this.streamError) throw this.streamError;
     if (typeof initialized.protocolVersion !== "string" || !isObject(initialized.capabilities) ||
@@ -283,8 +291,10 @@ class AffinitySseClient {
       const address = eventData.trim();
       if (!address) throw failure("endpoint", "empty endpoint");
       try {
-        const endpoint = new URL(address, AFFINITY_BASE_URL);
-        if (endpoint.origin !== new URL(AFFINITY_BASE_URL).origin) {
+        // Query-only and fragment-only references retain the configured resource path.
+        const base = /^[?#]/.test(address) ? new URL(AFFINITY_BASE_URL) : baseDirectoryUrl();
+        const endpoint = new URL(address, base);
+        if (endpoint.origin !== base.origin) {
           throw new Error("endpoint must use the configured server origin");
         }
         this.endpointPath = endpoint.href;
@@ -530,7 +540,7 @@ async function handleMessage(message) {
         sendResult(message.id, {
           protocolVersion: CLIENT_PROTOCOL_VERSION,
           capabilities: { tools: {} },
-          serverInfo: { name: "affinity-mcp", version: "0.5.5-dev.4" },
+          serverInfo: { name: "affinity-mcp", version: "0.5.5-dev.5" },
           instructions:
             "Use Affinity by Canva through its local MCP server. Read read_sdk_documentation_topic with filename 'preamble' before writing or executing scripts.",
         });

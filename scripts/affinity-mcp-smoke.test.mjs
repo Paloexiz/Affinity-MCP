@@ -45,13 +45,13 @@ function expectFailure(result, message) {
 // The installed child only speaks stdio. The caller controls its reply and EOF behavior.
 function installProxy(root, {
   text = "JavaScript SDK for the Affinity application require('/document') console.log()",
-  fallback = false, afterPreamble = "", onClose = "", throughPreambleBytes = 0,
+  isError, fallback = false, afterPreamble = "", onClose = "", throughPreambleBytes = 0,
 } = {}) {
   const { name, version } = JSON.parse(readFileSync(join(root, codexManifest), "utf8"));
   const replies = {
     initialize: { protocolVersion: "2025-11-25", serverInfo: { name, version } },
     "tools/list": { tools: [{ name: "read_sdk_documentation_topic" }] },
-    "tools/call": { content: [{ type: "text", text }] },
+    "tools/call": { content: [{ type: "text", text }], isError },
   };
   mkdirSync(join(root, scripts), { recursive: true });
   writeFileSync(join(root, scripts, "affinity-mcp-proxy.mjs"), `
@@ -83,6 +83,22 @@ for (const [file, config] of [[codexManifest, "codex"], [sharedManifest, "shared
 }
 
 for (const config of ["codex", "shared"]) {
+  test(`connection CLI checks the preamble error flag for ${config}`, t => {
+    const { root, run } = installedPlugin(t);
+    for (const isError of ["true", "false", 0, 1, null, ["private-example"], { note: "private-example" }]) {
+      installProxy(root, { isError });
+      expectFailure(run(config), "tools/call: Invalid preamble isError flag");
+    }
+    for (const isError of [undefined, false]) {
+      installProxy(root, { isError });
+      const result = run(config);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(JSON.parse(result.stdout).status, "PASS");
+      installProxy(root, { isError, text: "" });
+      expectFailure(run(config), "tools/call: Empty or unrecognized SDK preamble");
+    }
+  });
+
   test(`connection CLI redacts missing installation paths for ${config}`, t => {
     const { root, run } = installedPlugin(t);
     expectFailure(run(config, join(root, "missing")), "configuration: Cannot resolve plugin root (ENOENT)");

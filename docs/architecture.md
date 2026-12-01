@@ -1,6 +1,6 @@
 # Affinity MCP 架构说明
 
-本页以仓库中的[代理源码](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)和插件清单为依据；当前插件标识 `0.5.5-dev.4`。工作区改动不等于已发布新版本；SDK 操作在不同构建上的差异见 [SDK 索引](sdk/README.md)。
+本页以仓库中的[代理源码](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)和插件清单为依据；当前插件标识 `0.5.5-dev.5`。工作区改动不等于已发布新版本；SDK 操作在不同构建上的差异见 [SDK 索引](sdk/README.md)。
 
 ## 目标和边界
 
@@ -61,7 +61,7 @@ flowchart LR
 
 1. 客户端按插件清单启动 `node skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs`。Codex 以插件目录为 `cwd`；共用配置通过 `${CLAUDE_PLUGIN_ROOT}` 定位脚本。参见 [Codex 清单](../.codex-plugin/plugin.json)和[共用配置](../.mcp.json)。
 2. `initialize` 和 `ping` 由代理在本地直接回答，只有 `tools/list` 或 `tools/call` 才会触发与 Affinity 的惰性连接；所以 initialize/ping 成功不能证明应用已在线。
-3. 代理向 `${AFFINITY_MCP_BASE_URL}/sse` 发起 GET，读取 `endpoint` 事件。空白地址在 endpoint 阶段被拒绝。代理只向已确认的非空同源地址发送 `initialize`，检查必需结果字段和选定的上游协议，校验通过才发送 `notifications/initialized`。
+3. 代理将 `AFFINITY_MCP_BASE_URL` 的路径视为目录，在其下向 `sse` 发起 GET。例如，基址路径 `/prefix` 与 `/prefix/` 都请求 `/prefix/sse`。收到 `endpoint` 事件后，代理将 `message` 解析为该目录下的 `/prefix/message`，而 `/message` 从站点根目录解析。只有查询串或片段的端点沿用配置中的原路径，例如基址路径为 `/prefix` 时，`?session=one` 指向 `/prefix?session=one`。空白地址和跨源地址在 endpoint 阶段被拒绝。代理只向已确认的非空同源地址发送 `initialize`，检查必需结果字段和选定的上游协议，校验通过才发送 `notifications/initialized`。
 4. 每次向上游发请求，代理都分配新的内部 ID，记在内存的 `pending` Map；请求经 HTTP POST 发出，结果从 SSE 返回。代理先区分上游的请求、通知和响应；只有有效响应能按内部 ID 完成对应 Promise，再用客户端原来的请求 ID 返回结果。上游请求用另一套 ID 关联，不会消费同 ID 的 `pending` 记录。
 5. `tools/call` 的工具名、参数和结果都原样转发，结果中可能包含文本、图像和 `isError`。代理不会把脚本输出解读成业务成功，也没有串行执行队列，客户端并发请求会重叠等待。以上五步的实现见[代理实现](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)。
 
@@ -190,7 +190,7 @@ SSE 回归覆盖 LF、裸 CR、跨读取边界的 CRLF、混合行结束符、�
 
 代理返回 JSON-RPC 错误时，连接检查器显示数值错误码，并分别检查 `error.data.phase` 和 `outcome`。阶段限于 `connect`、`endpoint`、`post`、`response`、`sse`、`upstream`，提交状态限于 `not_submitted`、`unknown`。缺失或不识别的字段会被省略。原始错误正文和 `cause` 不进入检查报告。模拟服务通过两套启动配置验证这六种阶段及两种提交状态。
 
-配置的 MCP 端点在 `read_sdk_documentation_topic` 读取 `preamble` 时返回 `isError`，检查器会标明工具和主题。这条响应只证明端点返回了工具错误。检查器逐一核对文本块，仅显示第一条与预置安全短语完整匹配的诊断，其余情况使用固定提示。同次发现若使用了备用工具列表，降级提示会附在原错误后。
+配置的 MCP 端点在 `read_sdk_documentation_topic` 读取 `preamble` 时可以省略 `isError`。字段缺失或为 `false` 时，检查器继续校验内容；字段为非布尔值时，检查器以非零状态退出，报告 `Invalid preamble isError flag` 并省略原值。字段为 `true` 时，检查器报告端点返回的工具错误，标明工具和主题，并仅显示第一条与预置安全短语完整匹配的文本诊断，其余情况使用固定提示。同次发现若使用了备用工具列表，降级提示会附在原错误后。
 
 连接检查器用 Node 的 `import.meta.main` 区分“直接执行”和“作为模块导入”。回归通过真实 CLI 验证两种配置成功时的 JSON、无效参数的非零退出，以及导入时不运行检查。Windows 还覆盖指向同一入口的 namespaced 路径，避免因路径字符串不同而静默退出。[检查器](../skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs)、[Node.js 24 模块入口](https://nodejs.org/docs/latest-v24.x/api/esm.html#importmetamain)。
 

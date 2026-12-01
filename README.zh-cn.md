@@ -112,7 +112,7 @@ claude plugin install affinity-mcp@affinity-mcp
 
 - **保存与关闭文档**：异步关闭文档时不会弹出保存提示，未保存的修改会直接丢掉。关闭前请先显式保存。
 - **文本框取消链接**：在我们测过的样本里，取消链接的框只要不是链首，全文就都留在上游框，它自己和后面的链都是空 Story。它不会按屏幕上看到的文字拆开，也不会还原成链接前各自独立的文本。对链首框取消链接可能清空整篇 Story，所以普通断链操作要先排除链首目标。已测构建、目标前提和验证边界见[文本流说明](skills/affinity-mcp/references/sdk-verified.md#linked-text-flow)；这些结果不能推广到所有文本链或版本。
-- **排版效果要在界面上确认**：中文避头尾、混合样式和文字溢出，最终以画布上的效果为准；选艺术字（Artistic Text）还是框架文本（Frame Text），按排版需要决定。详见[文本排版说明](skills/affinity-mcp/references/sdk-verified.md#text-tool-choice-and-refit)。
+- **文本排版与尺寸贴合**：按换行和对齐要求选择艺术字或框架文本，在画布上核对中文标点、混合样式和溢出。新建或改文后，Skill 默认在允许范围内逐项评估可调的宽、高。SDK 尚无已验证的通用自动测高配方；已有框可能只完成改字，并单独说明剩余留白。详见[文本选型与内容适配](skills/affinity-mcp/references/text-and-typography.md#text-tool-choice-and-refit)。
 - **导出文件要自己核验**：基础格式导出成功，不代表出血位（Bleed）、多页排版、字体嵌入或自定义尺寸都符合预期；导出后请人工检查。详见[导出验证范围](skills/affinity-mcp/references/sdk-verified.md#verified-file-and-export-workflow)。
 - **超时怎么处理**：请求超时不等于操作没执行，脚本可能已经在 Affinity 里跑完了。重试前先看文档当前状态，避免同一处修改做两遍。
 

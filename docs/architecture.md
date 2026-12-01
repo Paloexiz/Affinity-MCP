@@ -1,6 +1,6 @@
 # Affinity MCP 架构说明
 
-本页以仓库中的[代理源码](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)和插件清单为依据；当前插件标识 `0.5.5-dev.5`。工作区改动不等于已发布新版本；SDK 操作在不同构建上的差异见 [SDK 索引](sdk/README.md)。
+本页以仓库中的[代理源码](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)和插件清单为依据；当前插件标识 `0.6.0-dev.1`。工作区改动不等于已发布新版本；SDK 操作在不同构建上的差异见 [SDK 索引](sdk/README.md)。
 
 ## 目标和边界
 
@@ -35,7 +35,7 @@ flowchart LR
 | [正式版日志生成器](../scripts/build-release-changelog.mjs) | 从两个语言的全量日志提取正式版本及对应日期。两份正式摘要均由维护者在全量日志中编写 | 跨批次的取舍、兼容性影响及翻译含义由维护者复核 |
 | [`scripts/check-links.mjs`](../scripts/check-links.mjs)、[回归](../scripts/check-links.test.mjs)及[生产文件清单](../scripts/production-files.json) | 核对开发树的文档引用和生产文件来源。导出目录检查包括文件集合、安装引用及两份日志与正式版副本的字节比对 | 其他安装文件的内容、开发提交来源与实际运行另行核验 |
 | [`skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs`](../skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs) | 指定安装副本后，核对所选清单和启动配置、代理版本、在线发现与 preamble | 不检查整包完整性或宿主 UI 加载的副本，也不验证 SDK 文档操作 |
-| [`skills/affinity-mcp/`](../skills/affinity-mcp/SKILL.md) | 操作入口、授权边界、样本与结果验收指导 | 不替代应用当前版本的运行证据 |
+| [`skills/affinity-mcp/`](../skills/affinity-mcp/SKILL.md) | 单一 Skill 入口按任务组合五份参考页，分别处理文本与排版决策、脚本运行与写入安全、页面几何、预览检查和 SDK 操作配方 | 运行证据仍按应用构建和具体样本核对 |
 | [`inspection-preview.mjs`](../skills/affinity-mcp/scripts/inspection-preview.mjs) | 用已导出 PNG 和同次核验的几何生成独立 SVG 检查图，标出完整 Bleed、Trim 与启用的 Margin，以棋盘底显示原图透明区；仅用 Node 内置模块 | 不连接 Affinity、不写工程、不改代理；不是原生辅助线开关或自动印前验收，SVG 的本地渲染与宿主交付另行验证 |
 | `docs/` 中的公共技术文档与根目录 `AGENTS.md` | 架构、版本记录、脱敏技术摘要及维护约定 | 仅在开发分支维护，不进入生产安装树；不能引用被 Git 忽略的内容 |
 | `assets/sdk-evidence/` | 开发文档和检查图回归使用的公开合成图片、几何夹具，含三框接排、界面文字转换及资源包失真对照 | 不属于运行依赖，不进入 `main` 或生产安装包；真实 SDK 样本的适用范围见各证据页，图片不能推导完整功能通过 |

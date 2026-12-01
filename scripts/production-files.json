@@ -6,6 +6,7 @@
   { "path": ".mcp.json", "source": ".mcp.json", "transform": "copy" },
   { "path": "skills/affinity-mcp/SKILL.md", "source": "skills/affinity-mcp/SKILL.md", "transform": "copy" },
   { "path": "skills/affinity-mcp/references/sdk-verified.md", "source": "skills/affinity-mcp/references/sdk-verified.md", "transform": "copy" },
+  { "path": "skills/affinity-mcp/references/text-and-typography.md", "source": "skills/affinity-mcp/references/text-and-typography.md", "transform": "copy" },
   { "path": "skills/affinity-mcp/references/scripting-pitfalls.md", "source": "skills/affinity-mcp/references/scripting-pitfalls.md", "transform": "copy" },
   { "path": "skills/affinity-mcp/references/page-geometry.md", "source": "skills/affinity-mcp/references/page-geometry.md", "transform": "copy" },
   { "path": "skills/affinity-mcp/references/inspection-preview.md", "source": "skills/affinity-mcp/references/inspection-preview.md", "transform": "copy" },

@@ -1,0 +1,54 @@
+# Text and typography
+
+<a id="text-tool-choice-and-refit"></a>
+## Text tool choice and content adaptation
+
+**1. Identify the object and any explicit tool requirement.** Preserve an existing object's identity and type unless the user authorizes conversion. If an existing Artistic Text title is too wide and must wrap automatically, keep it intact and explain the conflict. Creating a replacement and deleting the source changes its identity. For a new object, honor a named tool. Resolve a conflict with the requested layout before writing.
+
+**2. Identify the semantic block, wrapping behavior and paragraph reference.** Keep each block editable in one text object or an intentional linked Story. Use internal breaks and character formatting for variations within a block. Avoid creating an object per line, word or character, or using spaces for alignment.
+
+| Layout requirement | Choice for new text |
+| --- | --- |
+| Structured body copy, stable paragraph edges, reflow as column width changes, multiple columns, linked flow or paragraph alignment in a fixed container | Frame Text. Establish the column or container that controls layout. |
+| Confirmed natural-width display text with no conflicting wrapping or paragraph reference | Prefer Artistic Text. The longest line sets its natural width. Intentional line breaks are possible, and scaling the object scales the glyphs. |
+
+Affinity describes both tools in its [typography guide](https://www.affinity.studio/typography-software). Use the Publisher V2 help on [Artistic Text](https://affinity.help/publisher2/en-US.lproj/pages/Text/artText.html) and [Frame Text](https://affinity.help/publisher2/en-US.lproj/pages/Text/frameText.html) only as a conceptual reference. It does not establish which UI or SDK routes are available in 3.3.
+
+A short centered poster subtitle may need only its natural-width block positioned on the poster axis. Use Artistic Text and verify the block position. A single line's paragraph mode alone cannot establish that position. If each line must center within a fixed column, use Frame Text with paragraph Centre. For hanging Chinese punctuation, establish whether the axis refers to all glyph ink or the body excluding punctuation.
+
+“Put the text in the card” establishes placement and available space. Fix a dimension only when the template, padding or brief defines a stable text area on that axis. The background rectangle alone grants no authority to reparent text, fill the card or edit the background. Missing dimensions alone do not establish natural-width display intent.
+
+**3. Classify width and height independently.** Record W and H as **Fixed** (keep the specified value), **Bounded** (upper limit or interval), **Free** (may follow content) or **Unknown** (insufficient evidence). Do not treat Unknown as Free. Resolve an Unknown if the choice changes layout materially. A maximum width of 200 allows a short title to occupy 80. A fixed 200-wide column must keep its width and reflow. A fixed height leaves width to be classified separately. A linked flow constrains where copy goes next without fixing every frame. A neighbor often limits just one edge. A Margin may guide body text while a running header, decoration or approved hanging mark has a different boundary.
+
+**Before changing an original**, establish whether the wording and fit must succeed together. If they must, resolve the resize route or agree on an alternative before editing. Before a batch text edit, follow the [representative layout gate](page-geometry.md#representative-layout-gate). Capture the text and breaks, character and paragraph runs, dimensions, node transform and text render/UI scales. Whole-Story or cross-run `createSetText` can lose mixed formatting even with identical text or an equal-length replacement. Ordinary unlink must exclude the flow front: unlinking the front can empty the entire Story while its frames remain linked. Use the [replacement](sdk-verified.md#nodes-and-text) and [linked-flow](sdk-verified.md#linked-text-flow) recipes for the intended range.
+
+**After creation or a wording change**, proactively assess fit on every Free axis and every adjustable part of a Bounded axis. Honor “change text only” or “keep the frame geometry.” Work from the agreed width first, then check the reflowed lines, insets, first baseline, leading and available space. Resize only with authorization, a trustworthy target dimension and a route verified for this object and direction. Preserve fixed dimensions, protected neighbors and glyph sizes. Never infer height from `glyphBox.height + constant`, trial-fit the original pixel by pixel, silently shrink type, remove copy or fragment a block. Agree on a measurable endpoint instead of iterating until a large frame “looks tight.”
+
+| Need | Available evidence and limit |
+| --- | --- |
+| Automatic height measurement or fit | No verified general SDK recipe. The 2026-10-22, 3.3.1.4940 MacOS sample increased a **known** height from 140 to 180 on the first frame of a three-frame, two-spread flow. Compare the node transform with the application's compensating `textRenderScale`. Read `textUiScale` separately. Never apply an extra inverse transform. This case establishes neither automatic single-frame height nor shrinking after deletion. [Creation and resize parameters](sdk-verified.md#text-tool-choice-and-refit) |
+| In-place Art/Frame conversion | **2026-10-22, 3.3.1.4940 MacOS.** Only the two-line Art-to-Frame UI conversion via **Layer → Convert → Convert to Text Frame** was verified. Its geometry changed. Neither the inspected public commands wrapper nor the native `DocumentCommandApi` list exposed the corresponding in-place conversion command. [SDK details](sdk-verified.md#text-tool-choice-and-refit) |
+| Native vertical frame alignment | The desktop UI supports vertical alignment within a text frame. On **3.3.0.4850 Win32 (2026-10-08)**, the inspected wrappers, related native prototypes and commands exposed no read or write entry for this setting. Moving or tightening the frame does not set it. |
+| Custom optical character rules | **2026-10-20, 3.3.1.4940 MacOS.** The single-line samples verified SDK reads and writes for the None, Manual and Font modes. The inspected interfaces exposed no access to the character rule table or its left/right percentages. [SDK mode recipe](sdk-verified.md#optical-alignment-and-punctuation) |
+
+For an authorized UI adjustment, Affinity’s [desktop help](https://www.affinity.studio/help/text-fitting-frame-text/) describes double-clicking the **bottom edge midpoint handle** to remove bottom whitespace. The opposite handle anchors the frame and the width stays fixed. Dragging the separate handle extending from the bottom-right corner scales the type. The local resize sample verified only an increase to a known height. The double-click gesture was not tested locally. Recheck visible text and flow after fitting. Arbitrary overflow and complex chains need their own checks.
+
+Report three results separately, including when only the text edit could be completed:
+
+1. **Wording and formatting.** Check the full text and line breaks against the intended wording. Compare character and paragraph runs, including stored font sizes, with the baseline. After resizing or transforming a frame or text object, compare the node transform and `textRenderScale` before and after the edit to check whether render scaling compensated for the transform and preserved glyph size and proportions. Read back `textUiScale` separately. Do not combine these transforms as a generic multiplication formula or apply an extra inverse. Stored font sizes, frame dimensions and a visible last line alone cannot rule out stretched glyphs.
+2. **Visible layout and overflow.** For standalone Artistic Text, render the surrounding layout. Check that every line is visible, that no parent object, mask or canvas edge clips it unexpectedly, and that the text does not overlap neighboring objects. For an unlinked frame, check the visible last line, clipping and absence of overflow. For a linked Story, verify the chain order and each frame's range and visible lines across spreads. Verify the ending in the actual last frame. A complete Story, a range end, a capability flag, or readbacks of text, font size and bounding boxes cannot establish visibility on their own.
+3. **Dimension fit.** Give the resulting W/H against their constraints and any remaining whitespace, observed overflow or unverified visibility. If the target size or verified route is missing, complete independent work and state exactly what remains.
+
+<a id="text-alignment-workflow"></a>
+## Text alignment decision and workflow
+
+Identify the reference (page axis, key object, selection, column or anchor) and the boundary to align. Unless the brief calls for object bounds, work with the intended text content. A frame edge locates the container. Full glyph ink includes punctuation and descenders. A Chinese body may exclude hanging marks. An Artistic Text anchor positions display type, while paragraph alignment uses the column inside a frame. Clarify only a distinction that would change the result.
+
+For a move-only request, preserve the paragraph style. When lines must center internally **and** blocks must share an axis, establish the reference, set the paragraph mode, then measure and position the requested boundary. Keep protected geometry fixed. Read back both the paragraph modes and block positions and render short and long lines. For complete ink in unlinked frames use the [paragraph Centre and spread-coordinate translation recipe](sdk-verified.md#text-alignment-workflow). For a body-only target, keep the chosen paragraph or anchor reference through the optical checks below.
+
+<a id="optical-alignment-and-punctuation"></a>
+## Optical alignment and Chinese punctuation
+
+Check three things separately. First read the actual font and optical **mode** on the affected runs. Then verify the **rules** for the relevant characters and the left/right hanging percentages. Manual alone cannot establish these values. Finally measure and render the **body** against the chosen reference, using a same-font unpunctuated control where appropriate. Include opening and closing marks, such as 「」（）, and trailing 。 or ， when the copy uses them.
+
+Apply paragraph layout and any authorized rule changes before positioning. Recentering the full punctuated object can undo the intended alignment. Frame Text supplies a stable paragraph reference, and Artistic Text can hang from a fixed anchor. Recheck the visible body, line layout, runs, scales and frame after text or font changes. If the rules or body cannot be verified, identify that gap. The [SDK mode recipe and UI rule sample](sdk-verified.md#optical-alignment-and-punctuation) give the measured scope and the limits of glyph-to-character mapping.

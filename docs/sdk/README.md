@@ -9,8 +9,8 @@
 
 | 维度 | 已知值 | 依据与限制 |
 | --- | --- | --- |
-| 仓库插件版本 | `0.5.5-dev.5` | [Codex 清单](../../.codex-plugin/plugin.json)、[共用插件清单](../../.claude-plugin/plugin.json)、[市场条目](../../.claude-plugin/marketplace.json)；这是静态仓库值，实际交付状态按[版本说明](../versioning.md)另行核对 |
-| 代理报告版本 | `0.5.5-dev.5` | [代理源码](../../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs) 中的 `clientInfo.version` 与 `serverInfo.version`；静态声明，不是运行时握手证据 |
+| 仓库插件版本 | `0.6.0-dev.1` | [Codex 清单](../../.codex-plugin/plugin.json)、[共用插件清单](../../.claude-plugin/plugin.json)、[市场条目](../../.claude-plugin/marketplace.json)；这是静态仓库值，实际交付状态按[版本说明](../versioning.md)另行核对 |
+| 代理报告版本 | `0.6.0-dev.1` | [代理源码](../../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs) 中的 `clientInfo.version` 与 `serverInfo.version`；静态声明，不是运行时握手证据 |
 | MCP 协议默认值 | `2025-11-25` | [配置](../../.mcp.json)与[代理源码](../../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)；不是 SDK 版本或协议全面兼容认证 |
 | 历史能力基线 | `3.2.3.4646` | [3.2.3.4646 记录](3.2.3.4646.md)所列固定提交来源，截至 2026-09-11；历史转录，没有独立复验结果 |
 | 样本构建 | `Affinity 3.3.0.4850 Win32 (Sep 11 2026)` | [脱敏证据摘要](evidence/2026-10-08.md) A-01，观察于 2026-10-08；括号内是应用自报字符串，不作为发布日期 |
@@ -54,7 +54,7 @@
 
 ### 光学对齐样本补充
 
-`3.3.1.4940 MacOS` 上验证了 `GlyphAtts.opticalAlignmentType` 和 `StoryDelta.createOpticalAlignmentType` 的读取与写入路线，枚举值为 None/Manual/Font。自定义字符规则和左右百分比规则属于查过但没找到的 SDK 入口缺口。在界面上加入中文规则后，MCP 测量确认：固定框内段落对齐能消除这个样本的主体偏移；艺术字按含标点的对象边界重定位，仍可能偏移。模式存在、规则可编辑、主体实际对齐是三件事，要分别验收，详见[构建结果与证据](3.3.1.4940-macos.md#optical-alignment)。随包[文本选型](../../skills/affinity-mcp/references/sdk-verified.md#text-tool-choice-and-refit)与[光学对齐指引](../../skills/affinity-mcp/references/sdk-verified.md#optical-alignment-and-punctuation)分别说明策略和执行边界；Win32 旧记录保留各自的样本范围。
+`3.3.1.4940 MacOS` 上验证了 `GlyphAtts.opticalAlignmentType` 和 `StoryDelta.createOpticalAlignmentType` 的读取与写入路线，枚举值为 None/Manual/Font。自定义字符规则和左右百分比规则属于查过但没找到的 SDK 入口缺口。在界面上加入中文规则后，MCP 测量确认：固定框内段落对齐能消除这个样本的主体偏移；艺术字按含标点的对象边界重定位，仍可能偏移。模式存在、规则可编辑、主体实际对齐是三件事，要分别验收，详见[构建结果与证据](3.3.1.4940-macos.md#optical-alignment)。随包[文本选型](../../skills/affinity-mcp/references/text-and-typography.md#text-tool-choice-and-refit)与[光学对齐策略](../../skills/affinity-mcp/references/text-and-typography.md#optical-alignment-and-punctuation)说明如何选择对齐目标。模式读写和规则表的执行边界见 [SDK 光学对齐配方](../../skills/affinity-mcp/references/sdk-verified.md#optical-alignment-and-punctuation)；Win32 旧记录保留各自的样本范围。
 
 ### 文本流与异步关闭样本补充
 

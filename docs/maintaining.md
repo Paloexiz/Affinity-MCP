@@ -15,7 +15,7 @@
 | 系统职责、消息流、连接/超时、部署配置 | [architecture.md](architecture.md) | 对应实现或配置变化时 |
 | 版本身份、功能结果与限制 | [sdk/README.md](sdk/README.md)及构建页 | 得到新构建或新对象的可核验证据时 |
 | 复验流程、字段、验收模板 | [sdk/verification.md](sdk/verification.md) | 新证据暴露了通用记录或验证缺口时 |
-| Agent 执行任务的短入口和已验证配方 | 随包 [Skill](../skills/affinity-mcp/SKILL.md)及 references | 已验证的新规则需要随插件交付时 |
+| Agent 执行任务的短入口和已验证配方 | 随包 [Skill](../skills/affinity-mcp/SKILL.md) 统一引导至五份参考页。选型和贴合判定维护在[文本与排版](../skills/affinity-mcp/references/text-and-typography.md)，API 参数与代码维护在 [SDK 配方](../skills/affinity-mcp/references/sdk-verified.md) | 策略或已验证操作需要随插件交付时，同步对应入口和生产文件清单 |
 | 本地 Agent 导航 | [agents/domain.md](agents/domain.md) | 文档入口或实际领域边界变化时 |
 | 三平台文档 hooks、隐私检查及复核 | [hooks.md](hooks.md) | hook 行为、平台启动或回归范围变化时 |
 | 问题、待办和验收 | 本地 tracker（仅内部） | 按已有 issue 查重、更新 Comments；不在架构页复制完整待办，也不从 docs 链接个人工作记录 |

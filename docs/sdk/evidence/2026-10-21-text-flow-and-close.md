@@ -42,6 +42,8 @@ doc.executeCommand(DocumentCommand.createUnlinkTextFrame(destination));
 
 **对目标框执行取消链接后，目标框变为空 Story，全部 57 字符及原格式回到源框的 Story，源框重新溢出。** 这不是按当前可见文字把两个框拆成各自独立的内容；目标框变空也不表示那部分文字被删除。两个框都恢复为单框流，框几何和缩放没有变化。指定用例样本通过。
 
+本页三张配图于 2026-12-02 在 Affinity 3.3.3.5004 MacOS 按 E-01 重建双框后，从当前 spread 原生导出为 640 × 480 PNG。两组链接后目标框的 `textBegin` 均为 39，Story 长度分别为 57 和 69。对目标框断链后再撤销，两组恢复图分别与同次首次链接的 PNG 解码像素完全相同。E-04 记录的是 10 月原实验的 JPEG 字节比较。
+
 ![空目标框链接后的接排](../../../assets/sdk-evidence/text-flow-linked.png)
 
 ![取消链接后全文回到源框，目标框为空](../../../assets/sdk-evidence/text-flow-unlinked.png)
@@ -58,7 +60,7 @@ doc.executeCommand(DocumentCommand.createUnlinkTextFrame(destination));
 <a id="e-04"></a>
 ## E-04：撤销与重做恢复
 
-两组都实际执行了单步 undo 撤销链接、redo 重做链接，以及取消链接后的 undo、redo、再次 undo。每次分别与留存的未链接、已链接、取消链接快照比较 E-01 所列字段；源/目标文字分配、格式、文本流关系和几何都恢复一致。两组最后再次撤销取消链接，取得的完整渲染 PNG 分别与各自首次链接状态的 PNG 字节完全一致。
+两组都实际执行了单步 undo 撤销链接、redo 重做链接，以及取消链接后的 undo、redo、再次 undo。每次分别与留存的未链接、已链接、取消链接快照比较 E-01 所列字段；源/目标文字分配、格式、文本流关系和几何都恢复一致。两组最后再次撤销取消链接，取得的完整渲染 JPEG 分别与各自首次链接状态的 JPEG 字节完全一致。
 
 这只证明这两组命令和历史状态下的单步恢复。不能从 API 调用次数推导任意历史需要几次撤销，也不能把取消链接当成撤销链接的替代操作。关闭文档后的撤销、重新打开或恢复未保存内容都没有验证。
 

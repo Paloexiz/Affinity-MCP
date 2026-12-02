@@ -77,10 +77,12 @@ doc.executeCommand(DocumentCommand.createFormatText(selection,
 
 下图三列分别是 None、未自定义 Manual 和 UI Custom。每组第一行是无标点基线；四个区块依次是艺术字的苹方、框架文本的苹方、艺术字的宋体和框架文本的宋体。红线标出固定栏边，中心对照的轴取两条栏边的中点。图片只用于可视对照，数值以 SDK 测量为准。
 
-![保留艺术字原文字锚点；框内段落 Left](../../../assets/sdk-evidence/optical-alignment-anchor-left.jpg)
+三张 PNG 于 2026-12-02 在 Affinity 3.3.3.5004 MacOS 从 1180 × 1060 的完整 spread 导出。重建的 84 个对象中，仅选取 28 个 Custom 对象，在字符面板设置 D-04 的双侧 100% 规则。按两种字体分别测量，框内左对齐时，带直角引号的四字主体在 None、Manual、Custom 三列分别偏移 24、24、0 px。右对齐与居中时，Custom 框内句末句号样本的主体偏移均为 0；同列艺术字按对象边界定位后分别为 −24 和 −12 px。
 
-![艺术字按对象右边平移；固定框内段落 Right](../../../assets/sdk-evidence/optical-alignment-object-right.jpg)
+![保留艺术字原文字锚点；框内段落 Left](../../../assets/sdk-evidence/optical-alignment-anchor-left.png)
 
-![艺术字按对象中心平移；固定框内段落 Centre](../../../assets/sdk-evidence/optical-alignment-object-center.jpg)
+![艺术字按对象右边平移；固定框内段落 Right](../../../assets/sdk-evidence/optical-alignment-object-right.png)
+
+![艺术字按对象中心平移；固定框内段落 Centre](../../../assets/sdk-evidence/optical-alignment-object-center.png)
 
 两批指定的临时文档最终都关闭且未保存，重新枚举结果为空；既有文稿没有被修改。以下内容未验证：其他构建或平台、其他字体和字号、多行自动换行、链接文本、混排、效果/裁切、改字后规则是否持续、规则模板复制，以及保存/打印。随包旧版文本定位配方把全部字形当作内容边界；本页的“中文主体”另行排除标点，所以不能直接把全部字形边界套成主体光学对齐公式。仓库 docs 有增补，不代表随包指引或已安装插件已经刷新。

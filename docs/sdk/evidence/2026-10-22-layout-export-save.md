@@ -14,7 +14,9 @@
 
 对 A 的 Story 范围 [40,55) 写入 Height=20，跨越了原来的 A/B 排文边界，产生 [22,40)=16、[40,55)=20、[55,97)=16 的 Arial runs；全文、其他已比较样式和几何都保持不变。undo、redo、再次 undo 都匹配快照。这里的范围使用 Story 坐标，不是框内从零计数。
 
-![第一页的两个接排框](../../../assets/sdk-evidence/linked-text-three-frame.jpg)
+本页两张配图于 2026-12-02 在 Affinity 3.3.3.5004 MacOS 重建样本后，以 PNG 导出第一页的完整 spread，保留 640 × 480 画布和透明背景。下图取自三框链接后，178 字符 Story 在三个框的起点分别为 0、45、134。
+
+![第一页的两个接排框](../../../assets/sdk-evidence/linked-text-three-frame.png)
 
 独立导出的两页 PDF 还核对了 C 的接排末文，见 H-06；单看第一页这张图不能证明第三框的可见内容。
 
@@ -47,7 +49,9 @@
 
 边界从约 (341.227,270.152,202.701,38.442) 改为 (340,269.36,220.8,39.038)，**不构成几何或视觉位置的完全无损**。已查的公共 commands wrapper 和官方 DocumentCommandApi 列表里只有 ConvertToCurves 等入口，没有找到同名的文本框转换命令；本例只是界面转换后由 MCP 核验，不能记成 SDK 原位转换。用 StoryBuilder 重建新对象，也不等于验证了原位转换。
 
-![界面转换后的独立混排框与接排样本](../../../assets/sdk-evidence/mixed-text-ui-conversion.jpg)
+下图取自重新执行界面“转换为文本框”后的页面。转换对象读回为框架文本，25 字符保留 24 px 苹方与 16 px Arial 粗体两段格式；图中左下蓝色矩形保留半透明填充与模糊边缘。
+
+![界面转换后的独立混排框与接排样本](../../../assets/sdk-evidence/mixed-text-ui-conversion.png)
 
 ## H-06：文本、透明度、效果与多页导出
 

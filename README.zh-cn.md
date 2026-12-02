@@ -110,7 +110,7 @@ claude plugin install affinity-mcp@affinity-mcp
 
 ### 使用须知
 
-- **保存与关闭文档**：异步关闭文档时不会弹出保存提示，未保存的修改会直接丢掉。关闭前请先显式保存。
+- **保存与关闭文档**：2026-10-21 在 3.3.1.4940 MacOS 上测试了两个从未保存且已修改的样本。`closeAsync(callback)` 和 `doc.promises.close()` 各关闭一个样本，均未出现保存提示且丢弃其内容。需要保留时，在用户授权范围内保存并核验。用户明确选择丢弃时，可直接关闭。意图不清时先确认，不要依赖界面保存提示。详见[异步关闭](skills/affinity-mcp/references/scripting-pitfalls.md#async-close)。
 - **文本框取消链接**：在我们测过的样本里，取消链接的框只要不是链首，全文就都留在上游框，它自己和后面的链都是空 Story。它不会按屏幕上看到的文字拆开，也不会还原成链接前各自独立的文本。对链首框取消链接可能清空整篇 Story，所以普通断链操作要先排除链首目标。已测构建、目标前提和验证边界见[文本流说明](skills/affinity-mcp/references/sdk-verified.md#linked-text-flow)；这些结果不能推广到所有文本链或版本。
 - **文本排版与尺寸贴合**：按换行和对齐要求选择艺术字或框架文本，在画布上核对中文标点、混合样式和溢出。新建或改文后，Skill 默认在允许范围内逐项评估可调的宽、高。SDK 仍无已验证的通用自动测高命令；仅在满足前提并通过溢出状态与完整读回验收时，才可对未链接单框做限定缩高或候选底边收紧。其余情况下，已有框可能只完成改字，并单独说明剩余留白。详见[文本选型与内容适配](skills/affinity-mcp/references/text-and-typography.md#text-tool-choice-and-refit)。
 - **导出文件要自己核验**：基础格式导出成功，不代表出血位（Bleed）、多页排版、字体嵌入或自定义尺寸都符合预期；导出后请人工检查。详见[导出验证范围](skills/affinity-mcp/references/sdk-verified.md#verified-file-and-export-workflow)。
@@ -119,7 +119,7 @@ claude plugin install affinity-mcp@affinity-mcp
 <details>
 <summary>已知功能边界</summary>
 
-MCP 接口覆盖不了 Affinity 桌面端的全部功能。比如自定义中文标点悬挂规则和文本框垂直居中对齐，目前在 SDK 里都没有可用的配置入口；默认画笔创建和异步文件复制在当前版本里仍会抛出异常。复杂的文本框串联和高级选区没有验证过，不建议直接用在正式流程里。
+MCP 接口覆盖不了 Affinity 桌面端的全部功能。比如自定义中文标点悬挂规则和文本框垂直居中对齐，目前在 SDK 里都没有可用的配置入口；默认画笔创建和异步文件复制在当前版本里仍会抛出异常。2026-10-22 在 3.3.1.4940 MacOS 的[样本](skills/affinity-mcp/references/sdk-verified.md#linked-text-flow)中，已验证同一文档里的三个链接文本框跨两个 spread 接排，并对跨前两个框排文边界的选定文字修改字号。其他链结构和高级选区使用前需要复验。
 
 完整的功能边界与验证记录见 [SDK 说明](skills/affinity-mcp/references/sdk-verified.md)；连接、权限和脚本执行的问题见[排错指南](skills/affinity-mcp/references/scripting-pitfalls.md)。
 

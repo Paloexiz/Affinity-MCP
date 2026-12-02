@@ -61,9 +61,11 @@
 | `220` / `true` | `None` / `-1` | `40, 40, 250, 220` | `40.71875, 41.056, 236.125, 79.74962500000001` | `40.71875, 41.056, 236.125, 79.74962500000001` | `41–65 / 83–95 / 104–120` / `0` |
 | `44` / `true` | `Warn` / `10` | `40, 40, 250, 44` | `41.104, 41.056, 150.55199999999996, 24.671999999999997` | `41.104, 41.056, 150.55199999999996, 24.671999999999997` | `41–65` / `4,105` |
 
-![44 px 框高且允许显示溢出时，正文两行仍绘制到框外，整页与 220 px 基线逐像素相同](../../../assets/sdk-evidence/text-frame-overflow-shown.jpg)
+表中的像素计数来自原实验的整页 JPEG。下图于同日、同一应用构建按 I-02 的混排样本重新导出为 640 × 480 PNG。复验中，44 px 显示溢出与新导出的 220 px 基线整页像素完全相同；切换为隐藏后，正文两行消失，两个 PNG 的解码像素有 2,430 处不同。
 
-![44 px 框高且开启 hideOverflow 时，正文两行被裁去，仅保留标题且状态为 Warn、位置 10](../../../assets/sdk-evidence/text-frame-overflow-hidden.jpg)
+![44 px 框高且允许显示溢出时，正文两行仍绘制到框外，整页与 220 px 基线逐像素相同](../../../assets/sdk-evidence/text-frame-overflow-shown.png)
+
+![44 px 框高且开启 hideOverflow 时，正文两行被裁去，仅保留标题且状态为 Warn、位置 10](../../../assets/sdk-evidence/text-frame-overflow-hidden.png)
 
 `H=44` 时框底 `y=84`。允许显示溢出时，正文两行仍绘制到 `y=120`，整页 JPEG 解码像素与 `220 px` 基线 0 差异，`position` 仍为 `-1`；开启 `hideOverflow` 后，正文两行被裁去，仅保留完整标题，`position` 变为 `10`（即正文起始偏移）。两个精确边界（`glyphBox` 与 `getExactSpreadVisibleBox(false, false)`）都会随 `hideOverflow` 描述实际输出墨迹，因此溢出未隐藏时精确边界同样包含框外文字；普通 `getSpreadVisibleBox(false)` 还会计入框体几何。因此必须以 `getOverflowInfo().state` 判定溢出，不能只检查 `position`、精确边界或像素相同。
 

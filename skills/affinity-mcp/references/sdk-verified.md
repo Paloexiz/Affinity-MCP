@@ -17,6 +17,8 @@ Separate **3.3.1.4940 MacOS** two-frame samples (**2026-10-21**, plugin **0.5.3*
 
 Separate **3.3.1.4940 MacOS, 2026-10-21** samples verified [ordinary character insertion](#ordinary-character-insertion), [four basic Boolean operations](#basic-boolean-operations), [detached values](#bounded-value-objects) and [files, export and save-reopen](#verified-file-and-export-workflow). The runtime's `Environment.sdkVersionStr="0.1"`, the application's `buildVersion=1`, the website path `/33001/` and plugin `0.5.3` are different identity fields; SDK fields that earlier samples did not record stay unrecorded.
 
+A separate **3.3.3.5004 MacOS, 2026-12-02** sample (`app.buildVersion=3`, `Environment.sdkVersionStr="0.1"`, runtime installed plugin and proxy `0.5.4`) recorded [unlinked single-frame shrinking, overflow state detection, candidate bottom-tightening gates, the trailing-empty-paragraph counterexample and inspected frame-metric gaps](#text-tool-choice-and-refit). It does not upgrade unrelated historical entries or establish general automatic fitting.
+
 Inspect descriptors and prototype chains. An empty own-property list can hide inherited methods, and a callable entry still needs a behavioral check. The inspected surface lacked derived `fromNodeDefinition` entries and `CommandApi.areEqual`. The `/vectorbrush.js` topic failed to load. Keep missing entries, unverified calls and observed failures distinct.
 
 Reading the preamble as required does not make every preamble or hint claim correct. Prefer the current public wrapper, check the exact native imports and ranges when you need them, and compare the result you asked for with the actual post-state. An `ALWAYS add hint` suggestion does not override the user's authorization. The 3.3 samples used `app.userDesktopPath`. On Collection, `.first` and `.at(0)` worked while `[0]` did not. The absence of a `DocumentApi.getDocumentProperties` entry does not prove that all native property reads are missing. Spread prerequisites vary by command; use [the operation-specific notes](scripting-pitfalls.md#documents-and-spreads), not a blanket switch before every edit.
@@ -40,7 +42,7 @@ document.executeCommand(DocumentCommand.createSetText(selection, 'Replacement'))
 ```
 
 - The inspected 3.3.0.4850 Win32 `Node.setText` wrapper uses `TextSelection.create(this.storyRange)`, and plain full replacement passed on the 2026-10-08 sample. `begin` and `end` identify endpoints, not a start and a length. Use the actual story range and verify the target text; linked and partial ranges need their own checks.
-- Plain replacement does not preserve formatting: in a 3.3 sample, a full replacement merged 20px and 12px runs into 20px. When formatting must survive, capture the character and paragraph runs first, then verify the intended edit and range on a sample. The same-length, single-run artistic edit below passed only in its limited case. `canHideOverflow` is a capability getter; neither its value nor a complete Story proves that content is visible or that it was permanently deleted.
+- Plain replacement does not preserve formatting: in a 3.3 sample, a full replacement merged 20px and 12px runs into 20px. When formatting must survive, capture the character and paragraph runs first, then verify the intended edit and range on a sample. The same-length, single-run artistic edit below passed only in its limited case. `canHideOverflow` is a capability getter; neither its value nor a complete Story proves that content is visible or that it was permanently deleted. To detect real overflow state and toggle overflow visibility on a frame, use `textFrameInterface.textFlow.getOverflowInfo()` and `createSetTextFrameHideOverflow` within the bounds recorded in [Text tool choice and refit](#text-tool-choice-and-refit).
 - `Font.all` enumerates the installed fonts, and `StoryDelta.createPostscriptName` with `createFormatText` selects one. Glyph height, character spacing, alignment and indents can be set on live text and read back. A character-spacing value of 2 produces very wide spacing and wrapping; it is not a recipe for two pixels.
 - Historically, `CharGlyph.create(33)`, cloning and readback succeeded, while `createInsertGlyph` failed at construction with `expected GlyphHandle`. The ordinary-character sample below passed; keep the old failure only within its historical scope.
 
@@ -89,11 +91,59 @@ Before creating or editing text, settle any open tool or sizing decisions in [Te
 
 In the creation sample on 3.3.0.4850 Win32 (2026-10-08), Artistic Text accepts `position` and Frame Text requires `frameBox`. A single three-line Artistic Text object retained mixed font heights and a same-length replacement inside one run. Whole-Story `createSetText` on the linked sample from 3.3.1.4940 MacOS (2026-10-22) collapsed 24/16/18px runs to 24px even with identical text. An equal-length replacement spanning a run boundary inherited the starting style across the inserted range. Undo restored the samples. A general capture-and-reapply procedure remains unverified.
 
-**2026-10-22, 3.3.1.4940 MacOS.** Only the first frame of a three-frame chain across two spreads was enlarged to a known height, 140 → 180. The [transform parameters and readbacks](#extended-file-and-layout-workflow) apply to that direction and object. Compare the node transform with the compensating `textRenderScale` produced by the application, and read `textUiScale` separately. Never apply an additional inverse. No general SDK recipe for measuring height or fitting automatically has been verified, including shrinking an unlinked frame after deleting copy.
+**2026-10-22, 3.3.1.4940 MacOS.** Only the first frame of a three-frame chain across two spreads was enlarged to a known height, 140 → 180. The [transform parameters and readbacks](#extended-file-and-layout-workflow) apply to that direction and object. Compare the node transform with the compensating `textRenderScale` produced by the application, and read `textUiScale` separately. Never apply an additional inverse. That 2026-10-22 test did not verify automatic height measurement or shrinking an unlinked frame after deletion; see the separate 2026-12-02 unlinked single-frame records below. No general automatic-height SDK command has been verified.
 
 For the two-line Art-to-Frame UI conversion via **Layer → Convert → Convert to Text Frame** on the same build, the 25 characters, compared 24/16px runs, paragraph mode and scales survived. The bounds changed. Undo and redo restored the two states. Neither the inspected public commands wrapper nor the native DocumentCommandApi list exposed the corresponding in-place conversion command. Rebuilding with StoryBuilder creates a different object.
 
 On **3.3.0.4850 Win32 (2026-10-08)**, the inspected wrappers, related native prototypes and commands exposed no read or write entry for native vertical frame Align; moving or tightening a frame does not set that mode. The desktop UI supports vertical alignment within a text frame. Initial Advance controls first-baseline spacing, FirstLineIndent controls horizontal indentation, and insets, leading and baseline-grid settings are separate inputs.
+
+**2026-12-02, 3.3.3.5004 MacOS (unlinked single-frame overflow, known-height shrinking and candidate tightening):** separate 640 × 480px, 96 DPI disposable single-spread samples verified the bounded workflows below on unlinked, unrotated, unsheared, fixed-width `FrameTextNode` objects:
+
+- **Overflow state detection and `hideOverflow`:**
+
+```js
+const { TextFlowOverflowState } = require('/textflow.js');
+const { DocumentCommand } = require('/commands.js');
+const { Selection } = require('/selections.js');
+// doc and textNode are already identified, authorized and scope-checked.
+const flow = textNode.textFrameInterface.textFlow;
+// Reading overflow state does not require changing hideOverflow.
+const overflow = flow.getOverflowInfo();
+// overflow.state: None (1), Safe (2), Warn (3), Unknown (0); compare .value against TextFlowOverflowState.None.value.
+// Only toggle hideOverflow when authorized; capture the prior value and restore it afterwards:
+// const wasHidden = flow.hideOverflow;
+// doc.executeCommand(DocumentCommand.createSetTextFrameHideOverflow(Selection.create(doc, textNode), true));
+```
+
+`None=1`, `Safe=2` and `Warn=3` were observed in live samples (`Unknown=0` was read on the enum only); `getOverflowInfoAsync` was discovered on the prototype chain but not executed. On a 44px overflowing single frame, `story.text`, `node.storyRange`, `storyInterface.storyRange` and `canHideOverflow=true` stayed identical to the 220px baseline, and `overflow.position` returned `-1` under `Warn` when `hideOverflow=false` (switching to character offset `10` when `hideOverflow=true`). Always check `overflow.state`, not `position`, `storyRange` or `canHideOverflow`. Both `curvesInterface.polyPolyCurves.getExactBoundingBox(baseToSpreadTransform)` and `getExactSpreadVisibleBox(false, false)` included overflowing lines drawn outside the frame when `hideOverflow=false` (giving 0 decoded pixel difference against 220px), and clipped to visible lines only when `hideOverflow=true`; ordinary `getSpreadVisibleBox(false)` also included frame geometry. `createSetTextFrameHideOverflow(Selection.create(doc, textNode), true)` was verified by readback, pixel difference and undo. Reading `getOverflowInfo()` itself requires no toggle; toggling `hideOverflow` mutates document visibility (clipping an overflowing 44px frame from three visible lines to title-only until restored), so if you switch it temporarily on an authorized sample for diagnosis, record the original `flow.hideOverflow`, restore it afterwards (for example via verified undo), and read `flow.hideOverflow` back to confirm restoration.
+
+- **Bounded known-height shrinking and chained resizing:**
+
+```js
+const { DocumentCommand } = require('/commands.js');
+const { Selection } = require('/selections.js');
+const { Transform } = require('/geometry.js');
+// Unlinked, unrotated, unsheared, fixed-width single FrameTextNode; doc/node scope-checked.
+const b = textNode.getSpreadBaseBox(false);
+if (!b || !Number.isFinite(b.height) || b.height <= 0 || !Number.isFinite(targetHeight) || targetHeight <= 0) {
+  throw new Error('INVALID_RESIZE_HEIGHT');
+}
+// Also confirm b.x, b.y, b.width and b.height match the expected baseline before writing.
+const sy = targetHeight / b.height;
+const tr = Transform.createTranslate(0, b.y * (1 - sy)).multiply(Transform.createScale(1, sy));
+const options = { correctChildren: false, mergeable: false, cloneRaster: false, duplicateNodes: false };
+doc.executeCommand(DocumentCommand.createTransform(Selection.create(doc, textNode), tr, options));
+const actualHeight = textNode.getSpreadBaseBox(false)?.height;
+if (!Number.isFinite(actualHeight) || Math.abs(actualHeight - targetHeight) >= 1e-7) {
+  throw new Error('HEIGHT_MISMATCH_AFTER_TRANSFORM');
+}
+```
+
+On a 56-character mixed 24/16px single frame (`220 → 120 → 150 → 110`), both `correctChildren: false` and `true` produced matching spread height (exact on 220→120 and ~1e-14 floating-point tail on chained steps), a per-step inverse factor of `1 / sy` accumulated into the compensating `textRenderScale` Y against the cumulative node Y scale (`1.83333…` against `0.54545…` at 120, `1.46666…` against `0.68181…` at 150, and ~`2.0` against ~`0.5` at 110; compare cumulative `textRenderScale` against the cumulative node transform, never against a single step's `1 / sy`), identity `textUiScale`, preserved text, breaks, runs and stored font sizes, 0 decoded pixel difference, and exact `120 ↔ 220` `undo → redo → undo → redo` snapshots plus height-checked unwind (`110 → 150 → 120 → 220`) back to the full 220px snapshot. Read current frame height from `getSpreadBaseBox(false)` because raw `baseBox` keeps the pre-transform local rect. Do not combine transforms with a generic multiplication formula or apply an extra inverse.
+
+- **Bounded candidate bottom-edge tightening and trailing-empty-paragraph counterexample:** `inkSpan = (glyphBox.y + glyphBox.height) - frameTop` (with `topInset = glyphBox.y - frameTop`) can **propose candidate heights**, never certify a lossless fit on its own. In a decisive negative control with a trailing empty paragraph (`spaceAfter=12`), `topInset` was negative (`-0.1875px`); shrinking to `inkSpan` (`14.828125px`) or `inkSpan + topInset` (`14.640625px`) yielded `0` `glyphBox` diff and `0` decoded pixel diff, yet `getOverflowInfo().state` returned **`Safe`** (removing only the trailing paragraph break turned `14.828125px` into `None` with identical pixels). Conversely, some `None` candidates still exhibited small pixel differences in FFmpeg-decoded RGB24 renders of the JPEG output (up to `6–7/255` per channel; the stage causing the difference was not isolated), so compare numerically or pixel-by-pixel whenever strict visual identity is required. On a fixed-width, unrotated, unsheared, unlinked single frame whose baseline has `state === None`, test the candidate on a recoverable sample and accept it only when readback confirms `state === None` AND frame position/width, ink bottom within frame bottom, `glyphBox`, text/breaks/runs, compensating `textRenderScale`, `textUiScale`, visible last line and render all pass; reject on `Safe`, `Warn`, `Unknown`, readback failure or an already-overflowing baseline.
+
+- **Inspected API gaps (3.3.3.5004 MacOS):** inspected `FrameTextNode`, `TextFrameInterface`, `StoryInterface`, `Story`, `TextFlow`, related native APIs and `DocumentCommand`/`DocumentCommandApi` exposed no read/write entry for frame insets/padding, first baseline (Initial Advance), columns, a direct fit-frame-to-text command or per-line layout rectangles (`getLineBox(false)` returned object-level bounds in live reads; `getTransformedLineBox` was discovered during inspection and not executed). Paragraph indents, glyph `baselineAdvance` and baseline grid are separate. Other builds, writing directions, linked chains, text wraps, rotations/shears and parent clipping require independent verification.
 
 <a id="text-alignment-workflow"></a>
 ## Text alignment workflow
@@ -262,7 +312,7 @@ The **2026-10-22, 3.3.1.4940 MacOS** two-page sample with transparent, mixed Chi
 | `await doc.promises.saveAsPackage(ownedPackagePath, PackageResourcesPolicy.None)` | Actual package reopened with matching compared state and identical decoded before/after PNG pixels. The live document path remained the original path and pre-existing dirty flags stayed true: packaging is not confirmation that the current document is saved. External-resource collection/relocation remains unverified. |
 | Known-height frame resize | First frame A=(40,40,250,140) of A→B→C across two spreads. `DocumentCommand.createTransform(selection, transform, options)` with Y scale 9/7 and Y translation -80/7 anchored the top left and increased height to 180. Both values of `correctChildren` passed with `mergeable=false`, `cloneRaster=false` and `duplicateNodes=false`. B/C textBegin moved from 45/134 to 97/160. Undo restored the baseline. |
 
-Compare the node Y scale (9/7) with the application's compensating textRenderScale Y (7/9), the rendered glyphs, line layout and stored runs. Read textUiScale independently (identity in this sample). Do not apply another inverse. Check visible copy and overflow separately. This known-height increase does not validate automatic measurement, shrinking after deletion, rotation, shear or arbitrary transforms.
+Compare the node Y scale (9/7) with the application's compensating textRenderScale Y (7/9), the rendered glyphs, line layout and stored runs. Read textUiScale independently (identity in this sample). Do not apply another inverse. Check visible copy and overflow separately. This known-height increase does not validate automatic measurement, shrinking after deletion, rotation, shear or arbitrary transforms. For the separate 2026-12-02 unlinked single-frame shrinking and overflow-state sample on 3.3.3.5004 MacOS, see [Text tool choice and refit](#text-tool-choice-and-refit).
 
 An additional 320×240 sample requested L/T/R/B Bleed=10/12/14/16 and had a background box (-10,-12,344,268). PNG/CurrentSpread stayed 320×240, while Selection exported 344×268. PDF (for print)/WholeDocument had MediaBox, TrimBox and BleedBox all at the 240×180pt trim size. **A preset name or an OK record does not establish complete Bleed.** Creation options and background extents do not independently confirm the active native Bleed settings. Inspect the actual configuration and output bounds using [page geometry](page-geometry.md#completion-evidence). No general include-Bleed option was verified.
 

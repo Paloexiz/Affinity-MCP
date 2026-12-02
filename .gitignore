@@ -3,7 +3,14 @@
 /.claude/
 /.mimosa/
 /.scratch/
+ai-agent-*
+
+# Local tracker configuration and triage records
+/.out-of-scope/
 /docs/agents/issue-tracker.md
+/docs/agents/triage-labels.md
+/docs/agents/tracker-issue-workflow.md
+/docs/agents/label-colors.yaml
 
 # Node dependencies, coverage and package-manager logs
 node_modules/

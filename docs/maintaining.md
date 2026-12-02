@@ -16,12 +16,10 @@
 | 版本身份、功能结果与限制 | [sdk/README.md](sdk/README.md)及构建页 | 得到新构建或新对象的可核验证据时 |
 | 复验流程、字段、验收模板 | [sdk/verification.md](sdk/verification.md) | 新证据暴露了通用记录或验证缺口时 |
 | Agent 执行任务的短入口和已验证配方 | 随包 [Skill](../skills/affinity-mcp/SKILL.md) 统一引导至五份参考页。选型和贴合判定维护在[文本与排版](../skills/affinity-mcp/references/text-and-typography.md)，API 参数与代码维护在 [SDK 配方](../skills/affinity-mcp/references/sdk-verified.md) | 策略或已验证操作需要随插件交付时，同步对应入口和生产文件清单 |
-| 本地 Agent 导航 | [agents/domain.md](agents/domain.md) | 文档入口或实际领域边界变化时 |
+| Agent 领域约定 | [领域文档](agents/domain.md) | 领域边界变化时，随仓库维护 |
 | 三平台文档 hooks、隐私检查及复核 | [hooks.md](hooks.md) | hook 行为、平台启动或回归范围变化时 |
-| 问题、待办和验收 | 本地 tracker（仅内部） | 按已有 issue 查重、更新 Comments；不在架构页复制完整待办，也不从 docs 链接个人工作记录 |
-| 调查资料与过程 | 本机忽略区（仅内部） | 采用的结论归入相关技术说明；长期架构决策按 ADR 约定记录，不引用本地调查资料 |
-| 个人会话分析与原始复核 | `.scratch/<effort>/archives/` | 仅本地保留，公共文档不得引用；移动时同步修正目录内部引用 |
-| 实验原始输入输出 | `.scratch/<effort>/evidence/` | 新实验追加；不静默重写历史观察；不得被 docs 直接引用 |
+| 本地 tracker | 票据、索引和验收记录放在 `.scratch/`，被拒绝的功能请求记录放在 `.out-of-scope/` | 开发和生产的 Git 规则均按确切路径忽略 tracker 说明与标签配色，并忽略这两个本地目录 |
+| 调查资料、会话分析、原始复核和实验输入输出 | 有任务的资料放在 `.scratch/materials/by-task/<任务标识>/`，关联 tracker 时使用工作单元名。无任务的资料放在 `.scratch/materials/no-task/` | 新实验追加记录，保留历史观察。公开文档使用脱敏后的技术摘要，长期架构决策按 ADR 约定记录 |
 
 同一事实选一个主位置。导航、Skill 或摘要可以简短转述并链接，避免每个文件各维护一份完整能力清单。
 

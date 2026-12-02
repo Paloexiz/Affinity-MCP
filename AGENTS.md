@@ -28,10 +28,6 @@ PR 标题和说明、Git 提交的标题和正文、最终 squash 信息统一�
 
 ## Agent skills
 
-### Issue tracker
-
-本仓库使用本地 Markdown tracker。具体文件路径、字段规范、状态流转和查重规则，由本地 tracker 的约定维护，只有处理具体 issue 时才查阅；如果缺少本地约定，先问用户。公共文档不得直接链接或依赖这些本地规则。
-
 ### Domain docs
 
 本仓库采用单上下文。领域文档怎么读、怎么维护，见 [docs/agents/domain.md](docs/agents/domain.md)。

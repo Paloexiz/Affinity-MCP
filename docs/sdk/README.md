@@ -21,7 +21,8 @@
 | 同构建入口/基础对象/文件补测 | `Affinity 3.3.1.4940 MacOS (Oct  6 2026)` | [F-01～F-07](evidence/2026-10-21-sdk-availability.md)，观察于 2026-10-21，插件 0.5.3；覆盖入口反射、限定值对象/布尔/字符、文件/导出/保存重开 |
 | 同构建已有路径画笔补测 | `Affinity 3.3.1.4940 MacOS (Oct  6 2026)` | [G-01～G-04](evidence/2026-10-22-brush.md)，观察于 2026-10-22；界面准备源笔触，SDK 读取/独立克隆/改宽/复用与历史恢复通过；运行代理与宿主精确版本未独立核验 |
 | 同构建导出/保存/复杂文本补测 | `Affinity 3.3.1.4940 MacOS (Oct  6 2026)` | [H-01～H-10](evidence/2026-10-22-layout-export-save.md)，观察于 2026-10-22；两页/选页、透明混排、异步保存覆盖重开、三框跨 spread 链及已知高度重排通过；链首清空、混排丢格式、出血与资源包反例分别保留，代理/宿主精确身份未独立核验 |
-| SDK 自报字段 | 此前样本未记录；F-01 读到 `Environment.sdkVersionStr="0.1"` | V8 字段为 11.5.150.4；与应用 buildVersion=1、官网 `/33001/` 和插件身份分开，不回填旧实验 |
+| MacOS 单框缩高/溢出补测 | `Affinity 3.3.3.5004 MacOS (Oct 30 2026)` | [I-01～I-05](evidence/2026-12-02-text-frame-fit.md)，观察于 2026-12-02，运行安装插件与代理握手 `0.5.4`（SHA-256 见 I-01）、`app.buildVersion=3`、`Environment.sdkVersionStr="0.1"`、Codex 宿主身份单独记录，不以当时仓库静态版本 `0.6.0-dev.1` 代填 |
+| SDK 自报字段 | 此前样本未记录；F-01 读到 `Environment.sdkVersionStr="0.1"`；I-01 同样读到 `"0.1"` | V8 字段在 F-01 为 11.5.150.4；分别与各自构建（`buildVersion=1`/`3`）、官网 `/33001/` 和插件身份分开，不回填旧实验 |
 | Win32 样本的安装插件/宿主精确版本 | 原始样本未完整记录 | 仓库版本已知，不意味着每次运行加载的副本和宿主都已锁定 |
 | MacOS 批量样本的插件身份 | `0.4.3`，安装副本与对应仓库代理 hash 一致 | B-01；这是该次观察时的身份，宿主精确版本未记录，不随开发候选递增或扩展到后续其他实验 |
 
@@ -32,6 +33,7 @@
 | [3.2.3.4646](3.2.3.4646.md) | README 声明的历史基线与随包 reference 中的案例摘要 | 查旧限制及其证据缺口；不能视为该构建全部案例的独立验证 |
 | [3.3.0.4850 Win32](3.3.0.4850.md) | 2026-10-08 一次性未保存样本文档、只读接口检查及原始回包 | 以具体用例为单位判断，不继承旧版的整张成功清单 |
 | [3.3.1.4940 MacOS](3.3.1.4940-macos.md) | 2026-10-19 批量/预览；2026-10-20 海报 Margin/Bleed、完整预览与光学对齐；2026-10-21 文本流/关闭、SDK 入口、基础对象/布尔/字符、文件/导出/保存重开；2026-10-22 已有路径画笔、三框跨 spread 链、混排/框架重排、多页导出、异步保存与资源包反例 | 各实验身份与操作分别记录；入口存在、限定样本通过和未验证项分开，不证明整个 SDK 可用或 Agent 工作流提速 |
+| [3.3.3.5004 MacOS](3.3.3.5004-macos.md) | 2026-12-02 一次性未保存单框样本、原型链与命令接口盘点、`getOverflowInfo()` / `hideOverflow`、已知高度反向缩框/连续调框及候选底边收紧与末尾空段负例 | 只覆盖注明的未链接单框与条件门禁，不证明通用自动测高或全平台一致 |
 
 没有记录的构建或平台都算未验证。记录只覆盖注明的观察点，没有中间构建的验证结果。
 
@@ -73,6 +75,10 @@
 ### 导出、保存与复杂文本样本补充
 
 2026-10-22 的[扩展样本](3.3.1.4940-macos.md#layout-export-save)覆盖了三框跨 spread 排文和局部字号写入、异步保存并在覆盖自建文件后重开、透明混排与模糊效果的多格式/两页/选页导出，以及已知高度的框架重排。界面把艺术字转成框架后，格式保持但几何改变，这不是 SDK 的原位转换。以下结果都保留为未达到各自目标的反例：链首取消链接清空 Story、整篇或跨 run 替换丢格式、默认区域没有输出完整外围内容、含链接图包在原图缺失时失真。随包[文本安全](../../skills/affinity-mcp/references/sdk-verified.md#linked-text-flow)与[文件/排版配方](../../skills/affinity-mcp/references/sdk-verified.md#extended-file-and-layout-workflow)同步这些约束，不据此推导全部 SDK 可用或全平台验收。
+
+### 单框反向缩高、溢出检测与底边收紧补测
+
+2026-12-02 的[单框缩高与溢出补测](3.3.3.5004-macos.md#text-frame-fit)与[脱敏证据](evidence/2026-12-02-text-frame-fit.md)验证了 `textFrameInterface.textFlow.getOverflowInfo()` 的同步状态读回（`None`/`Safe`/`Warn`）、`createSetTextFrameHideOverflow`，以及未链接单框按已知高度缩框和连续调框的补偿矩阵与两轮撤销重做。单框 `storyRange` 在溢出下不变，`Warn` 也可伴随 `position=-1`，`hideOverflow=false` 时两个精确边界仍包含框外文字；含不可见末尾空段的样本即使 0 盒差、0 像素差也会返回 `Safe`。所查接口仍缺少框内边距、首基线、分栏、自动贴合命令与逐行排文矩形。随包[文本选型与内容适配](../../skills/affinity-mcp/references/text-and-typography.md#text-tool-choice-and-refit)与 [SDK 调框与溢出配方](../../skills/affinity-mcp/references/sdk-verified.md#text-tool-choice-and-refit)保留这些前提与停止条件。
 
 ## 结果状态怎么读
 

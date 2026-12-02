@@ -100,6 +100,29 @@ function productionFixture(t) {
   return f;
 }
 
+for (const template of ["../.gitignore", "./production.gitignore"]) {
+  test(`${template} keeps local tracker files and agent artifacts out of Git`, t => {
+    const f = fixture(t);
+    f.write(".gitignore", readFileSync(new URL(template, import.meta.url)));
+    const privatePaths = [
+      ".scratch/issues/README.md",
+      ".out-of-scope/example.md",
+      "docs/agents/issue-tracker.md",
+      "docs/agents/triage-labels.md",
+      "docs/agents/tracker-issue-workflow.md",
+      "docs/agents/label-colors.yaml",
+      "ai-agent-notes.md",
+      "assets/ai-agent-preview/image.png",
+    ];
+    const publicPaths = ["docs/agents/domain.md", "docs/other/triage-labels.md", "assets/preview/image.png"];
+    for (const path of [...privatePaths, ...publicPaths]) f.write(path, "");
+    const ignored = execFileSync("git", ["ls-files", "-z", "--others", "--ignored", "--exclude-from=.gitignore"], {
+      cwd: f.root, encoding: "utf8",
+    });
+    assert.deepEqual(ignored.split("\0").filter(Boolean).sort(), privatePaths.sort());
+  });
+}
+
 test("production scope uses the documented set and explicit README conversion only", t => {
   const f = productionFixture(t);
   assert.equal(checkLinks(f.root).productionFiles, 3);
@@ -236,7 +259,21 @@ test("production imports and manifest paths must resolve inside the allowlist", 
 
 test("production ignore template matches reviewed bytes and preserves every allowed output", t => {
   const template = readFileSync(new URL("./production.gitignore", import.meta.url), "utf8");
-  const expected = ["# Local runtime files; production membership is controlled by the allowlist.", "node_modules/", ".env", ".env.*", "!.env.example", "!.env.sample", "!.env.template", ".DS_Store", "._*", "Thumbs.db", "ehthumbs.db", "desktop.ini", "/.vscode/*", "!/.vscode/extensions.json", "!/.vscode/settings.json", "/.idea/", "*.log", "*.tmp", "*.bak", "*.orig", "*.rej", "*.swp", "*.swo", "*~", "", "# Local agent state; it must never enter the production tree.", "/.serena/", "/.claude/", "/.mimosa/", "/.scratch/"].join("\n") + "\n";
+  const expected = [
+    "# Local runtime files; production membership is controlled by the allowlist.",
+    "node_modules/", ".env", ".env.*", "!.env.example", "!.env.sample", "!.env.template",
+    ".DS_Store", "._*", "Thumbs.db", "ehthumbs.db", "desktop.ini",
+    "/.vscode/*", "!/.vscode/extensions.json", "!/.vscode/settings.json", "/.idea/",
+    "*.log", "*.tmp", "*.bak", "*.orig", "*.rej", "*.swp", "*.swo", "*~", "",
+    "# Local agent state; it must never enter the production tree.",
+    "/.serena/", "/.claude/", "/.mimosa/", "/.scratch/", "ai-agent-*", "",
+    "# Local tracker configuration and triage records",
+    "/.out-of-scope/",
+    "/docs/agents/issue-tracker.md",
+    "/docs/agents/triage-labels.md",
+    "/docs/agents/tracker-issue-workflow.md",
+    "/docs/agents/label-colors.yaml",
+  ].join("\n") + "\n";
   assert.equal(template, expected, "template changes require review of the expected production bytes");
   const f = fixture(t); f.write(".gitignore", template);
   const allowed = JSON.parse(readFileSync(new URL("./production-files.json", import.meta.url), "utf8")).map(entry => entry.path);

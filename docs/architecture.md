@@ -44,7 +44,7 @@ flowchart LR
 
 文本流、光学对齐、路径画笔、跨页排文与溢出对照的公开配图来自 Affinity 对合成文档的原生 PNG 导出。证据页分别注明配图的构建和导出状态，以及历史 MCP 渲染所用的编码；逐像素比较须对应同次采集的基线。
 
-[开发忽略规则](../.gitignore)和[生产忽略模板](../scripts/production.gitignore)都排除本地 tracker 资料及以 `ai-agent-` 开头的临时文件和目录。[回归测试](../scripts/check-links.test.mjs)用 Git 分别验证两套规则，并核对公共文档和资源仍可跟踪。
+[开发忽略规则](../.gitignore)和[生产忽略模板](../scripts/production.gitignore)都排除本地 tracker 资料及以 `ai-agent-` 开头的临时文件和目录。[回归测试](../scripts/check-links.test.mjs)用 Git 分别验证两套规则，并核对公共文档和资源仍可跟踪。测试夹具的命名和清理见[文档维护](maintaining.md#写法约定)。
 
 本仓库采用单上下文，规模不大；文档按职责分开，代码仍然只有一个代理脚本。详见[领域约定](agents/domain.md)。
 

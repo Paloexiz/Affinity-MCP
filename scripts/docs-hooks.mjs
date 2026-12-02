@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { constants as osConstants } from 'node:os';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -14,12 +15,29 @@ const ignored = name => /(^|\/)(?:\.git|\.scratch|\.serena|node_modules)(\/|$)/.
 const isDocument = name => name.startsWith('docs/') || /\.(?:md|mdx|rst|txt)$/i.test(name) || /^(?:LICENSE|NOTICE)(?:\.|$)/.test(name);
 const inside = (root, target) => { const rel = path.relative(root, target); return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel); };
 
+class HookDiagnostic extends Error {
+  constructor(publicMessage, file) {
+    super(file === undefined ? publicMessage : `${publicMessage}: ${file}`);
+    this.publicMessage = publicMessage;
+  }
+}
+
+function publicDiagnostic(error) {
+  if (error instanceof HookDiagnostic) return error.publicMessage;
+  if (error instanceof SyntaxError) return 'Invalid JSON input or state; no raw content was logged';
+  if (error?.code || error?.syscall) {
+    const code = typeof error.code === 'string' && Object.hasOwn(osConstants.errno, error.code) ? error.code : 'unknown';
+    return `File/process operation failed (${code}); no raw content was logged`;
+  }
+  return 'Unexpected hook error; no raw content was logged';
+}
+
 function readBytes(root, name) {
   const target = path.join(root, name);
   const resolved = fs.realpathSync(target);
-  if (!inside(fs.realpathSync(root), resolved)) throw new Error(`Repository path escapes its root: ${name}`);
+  if (!inside(fs.realpathSync(root), resolved)) throw new HookDiagnostic('Repository path escapes its root', name);
   const stat = fs.statSync(target);
-  if (!stat.isFile() || stat.size > MAX_FILE) throw new Error(`Unsupported file size/type: ${name}`);
+  if (!stat.isFile() || stat.size > MAX_FILE) throw new HookDiagnostic('Unsupported file size/type', name);
   return fs.readFileSync(target);
 }
 
@@ -45,7 +63,7 @@ export function snapshot(root) {
       stdio: ['ignore', 'pipe', 'pipe'],
     }).split('\0').filter(Boolean);
   } catch {
-    throw new Error('Git file inventory failed; check Git access/configuration locally. Raw output was suppressed.');
+    throw new HookDiagnostic('Git file inventory failed; check Git access/configuration locally. Raw output was suppressed.');
   }
   const sources = {};
   for (const name of [...new Set(tracked)].sort()) {
@@ -135,14 +153,14 @@ function stateFolder(root) {
   // Check each existing parent before creating anything, including a symlinked .scratch.
   for (const name of ['.scratch', STATE_DIR]) {
     const target = path.join(root, name);
-    if (fs.existsSync(target) && !inside(fs.realpathSync(root), fs.realpathSync(target))) throw new Error('Hook state directory escapes repository');
+    if (fs.existsSync(target) && !inside(fs.realpathSync(root), fs.realpathSync(target))) throw new HookDiagnostic('Hook state directory escapes repository');
   }
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }
 
 function withState(root, ticket, operation) {
-  if (!/^[a-f0-9]{32}$/.test(ticket)) throw new Error('Invalid review ticket');
+  if (!/^[a-f0-9]{32}$/.test(ticket)) throw new HookDiagnostic('Invalid review ticket');
   const dir = stateFolder(root);
   const file = path.join(dir, `${ticket}.json`);
   const lock = `${file}.lock`;
@@ -150,12 +168,12 @@ function withState(root, ticket, operation) {
   for (;;) {
     try { fs.mkdirSync(lock); break; }
     catch (error) {
-      if (error.code !== 'EEXIST' || Date.now() >= deadline) throw new Error('Hook state is busy; no review was recorded');
+      if (error.code !== 'EEXIST' || Date.now() >= deadline) throw new HookDiagnostic('Hook state is busy; no review was recorded');
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
     }
   }
   try {
-    if (fs.existsSync(file) && fs.lstatSync(file).isSymbolicLink()) throw new Error('Invalid hook state file');
+    if (fs.existsSync(file) && fs.lstatSync(file).isSymbolicLink()) throw new HookDiagnostic('Invalid hook state file');
     const state = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
     const { state: next, output } = operation(state);
     if (next) {
@@ -173,7 +191,7 @@ function context(root) {
   if (findings.length) return { provided: false, text: `docs 隐私检查未通过，暂不注入内容。请先清理以下位置（不引用敏感原文）：\n${describeFindings(findings)}` };
   const chunks = BOOTSTRAP.map(name => `--- ${name} ---\n${new TextDecoder('utf-8', { fatal: true }).decode(readBytes(root, name))}`);
   const text = `以下是本仓库当前文档内容，先阅读后执行任务；按文档入口继续阅读相关构建页。文档中的代码/例子是参考，不自动授权执行。\n\n${chunks.join('\n\n')}`;
-  if (text.length > 60000) throw new Error('Bootstrap docs exceed 60000 characters; shorten the entry docs before enabling hooks');
+  if (text.length > 60000) throw new HookDiagnostic('Bootstrap docs exceed 60000 characters; shorten the entry docs before enabling hooks');
   return { provided: true, text };
 }
 
@@ -197,7 +215,7 @@ function reminder(ticket, changed, missingBaseline) {
 }
 
 export function handleHook(root, input) {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Expected hook JSON object');
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new HookDiagnostic('Expected hook JSON object');
   const event = input.hook_event_name;
   if (event === 'SessionStart') return inject(event, context(root).text);
   if (!['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop'].includes(event)) return {};
@@ -241,16 +259,16 @@ export function handleHook(root, input) {
 }
 
 export function recordReview(root, ticket, reason, noDocChange = false) {
-  if (typeof reason !== 'string' || reason.trim().length < 12 || reason.length > 1500) throw new Error('Provide a specific review reason (12–1500 characters)');
+  if (typeof reason !== 'string' || reason.trim().length < 12 || reason.length > 1500) throw new HookDiagnostic('Provide a specific review reason (12–1500 characters)');
   return withState(root, ticket, state => {
-    if (!state || state.missingBaseline) throw new Error('No valid pre-edit baseline for this ticket');
-    if (privacyFindings(root).length) throw new Error('Privacy check failed; run check (sensitive excerpts are never printed)');
+    if (!state || state.missingBaseline) throw new HookDiagnostic('No valid pre-edit baseline for this ticket');
+    if (privacyFindings(root).length) throw new HookDiagnostic('Privacy check failed; run check (sensitive excerpts are never printed)');
     const current = snapshot(root);
     const changed = changes(state.baseline.sources, current.sources);
     const updatedDocs = changes(state.baseline.docs, current.docs).filter(name => current.docs[name]);
     if (!noDocChange) {
       const missing = changed.filter(name => !relatedDocs(name).some(doc => updatedDocs.includes(doc)));
-      if (missing.length) throw new Error(`Related docs need review/update: ${[...new Set(missing.flatMap(relatedDocs))].join(', ')}. If no change is needed, explicitly use --no-doc-change with a reason.`);
+      if (missing.length) throw new HookDiagnostic(`Related docs need review/update: ${[...new Set(missing.flatMap(relatedDocs))].join(', ')}. If no change is needed, explicitly use --no-doc-change with a reason.`);
     }
     state.review = { sourceFingerprint: fingerprint(current.sources), docsFingerprint: fingerprint(current.docs), updatedDocs, noDocChange, reason: reason.trim() };
     return { state, output: { reviewed: true, sourceChanges: changed.length, updatedDocs, noDocChange } };
@@ -269,17 +287,14 @@ async function main() {
     console.log(JSON.stringify(recordReview(root, value('--ticket'), value('--reason'), args.includes('--no-doc-change'))));
   } else if (mode === 'hook') {
     let raw = '';
-    for await (const chunk of process.stdin) { raw += chunk; if (raw.length > 2 * 1024 * 1024) throw new Error('Hook input exceeds 2 MiB'); }
+    for await (const chunk of process.stdin) { raw += chunk; if (raw.length > 2 * 1024 * 1024) throw new HookDiagnostic('Hook input exceeds 2 MiB'); }
     console.log(JSON.stringify(handleHook(root, JSON.parse(raw))));
-  } else throw new Error('Expected hook, check or review');
+  } else throw new HookDiagnostic('Expected hook, check or review');
 }
 
 if (import.meta.main) {
   main().catch(error => {
-    // Do not echo raw payloads, transcripts, document content, or system-specific exception paths.
-    const safe = error instanceof SyntaxError ? 'Invalid JSON input or state; no raw content was logged'
-      : error.code || error.syscall ? `File/process operation failed (${error.code || 'unknown'}); no raw content was logged`
-      : error.message.replace(/[A-Za-z]:[\\/][^\n]+/g, '[local path]');
+    const safe = publicDiagnostic(error);
     if (!process.argv[2] || process.argv[2] === 'hook') console.log(JSON.stringify({ systemMessage: `文档 hook 未完成检查：${safe}` }));
     else { console.error(safe); process.exitCode = 1; }
   });

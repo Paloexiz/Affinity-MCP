@@ -257,6 +257,58 @@ test('privacy repair retries document injection and cannot silently pass before 
   assert.deepEqual(handleHook(root,input('Stop',{stop_hook_active:true})),{});
 });
 
+test('hook and check report only public diagnostics for filesystem exceptions', t => {
+  const root = fixture(t);
+  const entry = path.join(repo, 'scripts/docs-hooks.mjs');
+  const preload = pathToFileURL(path.join(root, 'throw-on-readdir.mjs')).href;
+  const privateText = 'Expected hook, check or review: /fixture/private-posix and X:\\fixture\\private-windows';
+  write(root, 'throw-on-readdir.mjs', `
+    import fs from 'node:fs';
+    fs.readdirSync = () => {
+      const error = new Error(${JSON.stringify(privateText)});
+      Object.assign(error, JSON.parse(process.env.HOOK_TEST_ERROR_FIELDS));
+      throw error;
+    };
+  `);
+  for (const [fields, diagnostic] of [
+    [{}, 'Unexpected hook error; no raw content was logged'],
+    [{ code: 'ENOENT' }, 'File/process operation failed (ENOENT); no raw content was logged'],
+    [{ code: privateText }, 'File/process operation failed (unknown); no raw content was logged'],
+    [{ syscall: privateText }, 'File/process operation failed (unknown); no raw content was logged'],
+  ]) {
+    for (const mode of ['hook', 'check']) {
+      const result = spawnSync(process.execPath, ['--import', preload, entry, mode], {
+        cwd: root, input: JSON.stringify(input('SessionStart')), encoding: 'utf8', windowsHide: true,
+        env: { ...process.env, HOOK_TEST_ERROR_FIELDS: JSON.stringify(fields) },
+      });
+      assert.ifError(result.error);
+      if (mode === 'hook') {
+        assert.equal(result.status, 0);
+        assert.deepEqual(JSON.parse(result.stdout), { systemMessage: `文档 hook 未完成检查：${diagnostic}` });
+        assert.equal(result.stderr, '');
+      } else {
+        assert.equal(result.status, 1);
+        assert.equal(result.stdout, '');
+        assert.equal(result.stderr.trimEnd(), diagnostic);
+      }
+    }
+  }
+});
+
+test('hook reports an unsupported source by category without its file name', t => {
+  const root = fixture(t);
+  const name = 'private-filename.mjs';
+  write(root, name, '');
+  fs.truncateSync(path.join(root, name), 8 * 1024 * 1024 + 1);
+  write(root, 'scripts/docs-hooks.mjs', fs.readFileSync(path.join(repo, 'scripts/docs-hooks.mjs'), 'utf8'));
+  const result = spawnSync(process.execPath, ['scripts/docs-hooks.mjs'], {
+    cwd: root, input: JSON.stringify(input('PreToolUse')), encoding: 'utf8', windowsHide: true,
+  });
+  assert.equal(result.status, 0);
+  assert.deepEqual(JSON.parse(result.stdout), { systemMessage: '文档 hook 未完成检查：Unsupported file size/type' });
+  assert.equal(result.stderr, '');
+});
+
 test('Git failures expose neither native stderr nor local paths on either output stream',t=>{
   const root=fixture(t);
   write(root,'scripts/docs-hooks.mjs',fs.readFileSync(path.join(repo,'scripts/docs-hooks.mjs'),'utf8'));

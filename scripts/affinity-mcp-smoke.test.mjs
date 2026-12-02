@@ -14,7 +14,7 @@ const sharedManifest = ".claude-plugin/plugin.json";
 const sharedConfig = ".mcp.json";
 
 function installedPlugin(t) {
-  const workspace = mkdtempSync(join(tmpdir(), "ai-agent-smoke-test-"));
+  const workspace = mkdtempSync(join(tmpdir(), "affinity-mcp-test-smoke-"));
   t.after(() => rmSync(workspace, { recursive: true, force: true }));
   const root = join(workspace, "Plugin 中文 $1");
   for (const file of [codexManifest, sharedManifest, sharedConfig]) {

@@ -49,7 +49,7 @@ const chinese = english.replace("Affinity MCP Changelog", "Affinity MCP 更新�
 const cli = fileURLToPath(new URL("./build-release-changelog.mjs", import.meta.url));
 
 test("generate and check stable histories, preserving same-day releases and excluding development-only dates", t => {
-  const root = mkdtempSync(join(tmpdir(), "ai-agent-changelog-"));
+  const root = mkdtempSync(join(tmpdir(), "affinity-mcp-test-changelog-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const write = (path, content) => writeFileSync(join(root, path), content);
   const read = path => readFileSync(join(root, path), "utf8");

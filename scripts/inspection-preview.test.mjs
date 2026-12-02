@@ -59,7 +59,7 @@ test('transparent negative fixture stays intact above an explicit checkerboard b
 });
 
 test('CLI writes a standalone SVG, rejects overwrite and import has no side effects', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'ai-agent-inspection-test- 中文 '));
+  const dir = mkdtempSync(join(tmpdir(), 'affinity-mcp-test-inspection- 中文 '));
   try {
     writeFileSync(join(dir, 'clean.png'), png);
     writeFileSync(join(dir, 'geometry.json'), JSON.stringify(geometry));

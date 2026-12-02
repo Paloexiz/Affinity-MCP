@@ -9,7 +9,7 @@ import { checkLinks } from "./check-links.mjs";
 
 const cli = fileURLToPath(new URL("./check-links.mjs", import.meta.url));
 function fixture(t) {
-  const root = mkdtempSync(join(tmpdir(), "ai-agent-links-中文 space-"));
+  const root = mkdtempSync(join(tmpdir(), "affinity-mcp-test-links-中文 space-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const write = (path, content) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), content); };
   execFileSync("git", ["init", "-q"], { cwd: root });
@@ -134,7 +134,7 @@ test("production scope uses the documented set and explicit README conversion on
 
 test("production-root CLI checks an unpacked tree and reads links from that tree", t => {
   const f = productionFixture(t);
-  const candidate = mkdtempSync(join(tmpdir(), "ai-agent-production-中文 space-"));
+  const candidate = mkdtempSync(join(tmpdir(), "affinity-mcp-test-production-中文 space-"));
   t.after(() => rmSync(candidate, { recursive: true, force: true }));
   const run = () => spawnSync(process.execPath, [cli, "--root", f.root, "--production-root", candidate],
     { cwd: tmpdir(), encoding: "utf8" });
@@ -186,7 +186,7 @@ test("allowlist omissions, duplicates, missing template and extra files fail", t
 test("production changelogs must come from the two generated stable histories", t => {
   const f = productionFixture(t);
   const rows = JSON.parse(readFileSync(join(f.root, "scripts/production-files.json"), "utf8"));
-  const candidate = mkdtempSync(join(tmpdir(), "ai-agent-stable-history-"));
+  const candidate = mkdtempSync(join(tmpdir(), "affinity-mcp-test-stable-history-"));
   t.after(() => rmSync(candidate, { recursive: true, force: true }));
   const check = () => checkLinks(f.root, { productionRoot: candidate });
   for (const [path, source, title, pending, marker] of [

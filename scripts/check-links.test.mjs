@@ -215,6 +215,22 @@ test("production changelogs must come from the two generated stable histories", 
     assert.throws(check, /Unexpected production source mapping/);
     f.write("scripts/production-files.json", JSON.stringify(rows));
   }
+
+  const runDefault = () => spawnSync(process.execPath, [cli], { cwd: f.root, encoding: "utf8" });
+  const clean = runDefault();
+  assert.equal(clean.status, 0, clean.stderr);
+  const english = readFileSync(join(f.root, "CHANGELOG.md"), "utf8");
+  const chinese = readFileSync(join(f.root, "CHANGELOG.zh-cn.md"), "utf8");
+  for (const [englishBody, chineseBody, diagnostic] of [
+    ["#### Fixed\n\n- Fix.\n\n#### Security", "#### 修复\n\n- 修复。\n\n#### 安全", /Empty release category for 1\.0\.0/],
+    ["No user-visible changes.\n\n#### Fixed\n\n- Fix.", "无用户可见变更。\n\n#### 修复\n\n- 修复。", /Missing or invalid CHANGELOG summary for 1\.0\.0/],
+  ]) {
+    f.write("CHANGELOG.md", english.replace("### 1.0.0\n\nNo user-visible changes.", "### 1.0.0\n\n" + englishBody));
+    f.write("CHANGELOG.zh-cn.md", chinese.replace("### 1.0.0\n\n无用户可见变更。", "### 1.0.0\n\n" + chineseBody));
+    const result = runDefault();
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stderr, diagnostic);
+  }
 });
 
 test("static allowlist checks enforce the same entry schema and transformations as preparation", t => {

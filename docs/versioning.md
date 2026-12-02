@@ -152,11 +152,13 @@ node scripts/check-version.mjs --channel stable --from <confirmed-production-com
 同步 `main` 时，从开发 checkout 用检查器显式指定 `--root <production-tree>`，参数为 `--channel stable --from <previous-production-commit>`；被检查的 Git 仓库必须包含基准对象。正式候选要求三份清单和两个代理声明一致，并且有与稳定版本匹配、日期有效的本版 CHANGELOG 条目。开发树转正时还要核对现行文档身份；生产树可以不含 `docs/`，但只要存在这个目录，身份声明就必须完整且一致。当前开发版本的未发布标题要移除；没有待交付内容时，连“未发布”分组一起省略。为了只读核验已发布的旧树，检查器仍接受历史空分组、旧式 `[Unreleased]` 和“版本 + 日期”合并标题；新日志统一用日期分组。检查器只验证元数据，不查询也不确认真实发布日期、远端发布状态或目标可见性。
 
 
-版本核对之外，还要检查仓库的本地文档链接、安装引用和生产文件范围：
+静态版本检查核对日志的版本、日期及双语结构。开发仓库每批交付前还须运行以下命令，检查本地文档链接、安装引用、生产文件范围及双语日志正文。
 
 ```shell
 node scripts/check-links.mjs
 ```
+
+默认命令会按生产清单调用[正式日志生成器](../scripts/build-release-changelog.mjs)，检查两份全量日志及其正式副本。正文中每个分类都须有条目，同一版本的“无用户可见变更。”必须独立于分类。可用 `node scripts/build-release-changelog.mjs --check` 单独复核这部分。历史单日志快照仍可用静态版本命令核验。
 
 ### 不改变软件的维护批次
 

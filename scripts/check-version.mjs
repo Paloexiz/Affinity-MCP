@@ -136,6 +136,7 @@ export function checkSnapshot(read, exists, { channel } = {}) {
   const declarations = packageDeclarations(read);
   if (channel === "development" || exists("docs")) declarations.push(...documentationDeclarations(read));
   const changelog = read("CHANGELOG.md");
+  const chineseChangelog = exists("CHANGELOG.zh-cn.md") ? read("CHANGELOG.zh-cn.md") : undefined;
   const unreleasedHeading = /^## (?:Unreleased|未发布|\[Unreleased\])[ \t]*\r?$/gm;
   const unreleasedCount = [...changelog.matchAll(unreleasedHeading)].length;
   if (unreleasedCount > 1) fail("CHANGELOG permits at most one Unreleased section.");
@@ -145,7 +146,12 @@ export function checkSnapshot(read, exists, { channel } = {}) {
   if (channel === "development" && pending.length) {
     consistentVersion([...declarations, ["CHANGELOG candidate", matchOne(unreleased, /^### ([^\s]+)[ \t]*\r?$/gm, "CHANGELOG candidate")]], channel);
   }
-  if (channel === "stable" && (/^当前开发候选：/m.test(changelog) || /^### \S+-dev\.\d+[ \t]*\r?$/m.test(unreleased))) fail("Stable CHANGELOG must not retain a current development candidate declaration.");
+  if (channel === "stable") {
+    const hasLegacyCandidate = [changelog, chineseChangelog ?? ""].some(text => /^当前开发候选：/m.test(text));
+    if (hasLegacyCandidate || /^### \S+-dev\.\d+[ \t]*\r?$/m.test(unreleased)) {
+      fail("Stable CHANGELOG must not retain a current development candidate declaration.");
+    }
+  }
   const entries = [];
   let groupDate;
   for (const line of changelog.split(/\r?\n/)) {
@@ -163,8 +169,8 @@ export function checkSnapshot(read, exists, { channel } = {}) {
       fail(`${channel === "stable" ? "Stable candidate" : "Delivered development version"} requires exactly one matching CHANGELOG entry with a valid YYYY-MM-DD date.`);
     }
   }
-  if (exists("CHANGELOG.zh-cn.md")) {
-    checkBilingualChangelogs(changelog, read("CHANGELOG.zh-cn.md"));
+  if (chineseChangelog !== undefined) {
+    checkBilingualChangelogs(changelog, chineseChangelog);
   }
   return { mode: "static", channel, version };
 }

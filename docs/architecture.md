@@ -32,7 +32,7 @@ flowchart LR
 | [`skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs`](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs) | stdin 解析、请求路由、SSE 连接、响应关联、错误转发 | 不校验目标文档、不回滚 SDK 操作、不保存操作结果 |
 | [`scripts/affinity-mcp-proxy.test.mjs`](../scripts/affinity-mcp-proxy.test.mjs) | 模拟服务上的进程边界和打包配置回归 | 不证明真实 SDK 操作有效 |
 | [`scripts/check-version.mjs`](../scripts/check-version.mjs) 与[回归](../scripts/check-version.test.mjs) | 在显式指定的渠道下检查版本格式、现行声明是否同步，以及可选的 Git 基准增量检查 | 不决定产品影响级别，不发布版本，也不验证宿主缓存或安装渠道切换 |
-| [正式版日志生成器](../scripts/build-release-changelog.mjs) | 从两个语言的全量日志提取正式版本及对应日期。两份正式摘要均由维护者在全量日志中编写 | 跨批次的取舍、兼容性影响及翻译含义由维护者复核 |
+| [正式版日志生成器](../scripts/build-release-changelog.mjs) | 校验两份全量日志的版本正文，每个分类须有条目，无变化标记与分类互斥。按日期提取正式版本并生成两份副本，开发仓库的默认链接检查也会校验这些副本 | 跨批次的取舍、兼容性影响及翻译含义由维护者复核 |
 | [`scripts/check-links.mjs`](../scripts/check-links.mjs)、[回归](../scripts/check-links.test.mjs)及[生产文件清单](../scripts/production-files.json) | 核对开发树的文档引用和生产文件来源。导出目录检查包括文件集合、安装引用及两份日志与正式版副本的字节比对 | 其他安装文件的内容、开发提交来源与实际运行另行核验 |
 | [`skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs`](../skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs) | 指定安装副本后，核对所选清单和启动配置、代理版本、在线发现与 preamble | 不检查整包完整性或宿主 UI 加载的副本，也不验证 SDK 文档操作 |
 | [`skills/affinity-mcp/`](../skills/affinity-mcp/SKILL.md) | 单一 Skill 入口按任务组合五份参考页，分别处理文本与排版决策、脚本运行与写入安全、页面几何、预览检查和 SDK 操作配方 | 运行证据仍按应用构建和具体样本核对 |
@@ -163,7 +163,7 @@ CHANGELOG 的三级现行版本标题必须恰好匹配一个条目：待交付�
 
 没有待交付内容时，省略英文 `Unreleased` / 中文“未发布”分组。检查器仍兼容历史空分组、中文标题和旧式 `[Unreleased]`，但拒绝重复分组。回归在开发与正式渠道下验证省略该分组的 LF/CRLF 日志及实际 CLI，并继续拒绝缺失日期、无效日期和重复版本条目。
 
-根目录 `CHANGELOG.md` 用英文，`CHANGELOG.zh-cn.md` 用简体中文。中文日志存在时，检查器逐项对照日期、版本、分类、各分类条数，以及独立成行的“无用户可见变更。”与英文对应标记的位置。回归覆盖两个渠道、一侧漏标及标记跨版本错位。内容遗漏和翻译语义由人工核对。历史单日志快照仍可只读核验，完整插件安装夹具保留两份日志。
+根目录 `CHANGELOG.md` 用英文，`CHANGELOG.zh-cn.md` 用简体中文。中文日志存在时，检查器逐项对照日期、版本、分类、各分类条数，以及独立成行的“无用户可见变更。”与英文对应标记的位置。正式渠道会拒绝任一日志中以“当前开发候选：”开头的旧声明。回归覆盖两个渠道、一侧漏标及标记跨版本错位。内容遗漏和翻译语义由人工核对。历史单日志快照仍可只读核验，完整插件安装夹具保留两份日志。
 
 正式格式回归还覆盖三种情况：开发树文档声明不一致、缺少部分必需文档、生产树整体省略 `docs/`。这样 `develop` 转正与随后同步的生产树可复用同一套正式检查，不放松版本、日期或增量约束。
 

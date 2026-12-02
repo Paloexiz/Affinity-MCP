@@ -65,6 +65,7 @@ test("same target increments numerically, including beyond nine, without skipped
 });
 
 test("confirmed stable baseline governs legacy migration, target selection and reset", () => {
+  assert.doesNotThrow(() => checkIncrement("0.5.5-dev.1", "0.5.4", "0.5.4", "development"));
   assert.doesNotThrow(() => checkIncrement("0.1.16-dev.1", "0.1.14", "0.1.15", "development"));
   assert.doesNotThrow(() => checkIncrement("0.2.0-dev.1", "0.1.16-dev.3", "0.1.15", "development"));
   assert.doesNotThrow(() => checkIncrement("0.1.17-dev.1", "0.1.16-dev.3", "0.1.16", "development"));
@@ -126,6 +127,22 @@ test("English changelogs support optional Chinese counterparts and reject struct
     write(root, { "CHANGELOG.md": english });
     rmSync(join(root, "CHANGELOG.zh-cn.md"));
     assert.equal(checkRepository(root, { channel }).version, version, "Legacy single-log snapshots remain readable");
+  }
+});
+
+test("stable checks reject a legacy candidate declaration in either changelog", t => {
+  const root = fixture(t);
+  const version = "0.5.4";
+  const primary = "# Affinity MCP Changelog\n\n## 2026-10-21\n\n### 0.5.4\n\nNo user-visible changes.\n";
+  const localized = primary.replace("Affinity MCP Changelog", "Affinity MCP 更新日志")
+    .replace("No user-visible changes.", "无用户可见变更。").replaceAll("\n", "\r\n");
+  const logs = { "CHANGELOG.md": primary, "CHANGELOG.zh-cn.md": localized };
+  write(root, { ...files(version), ...logs });
+  const check = () => checkRepository(root, { channel: "stable" });
+  assert.equal(check().version, version);
+  for (const [path, text] of Object.entries(logs)) {
+    write(root, { ...logs, [path]: text + "当前开发候选：`0.5.5-dev.1`\n" });
+    assert.throws(check, /must not retain a current development candidate/, path);
   }
 });
 

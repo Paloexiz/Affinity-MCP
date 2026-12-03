@@ -2,6 +2,20 @@
 
 English | [简体中文](CHANGELOG.zh-cn.md)
 
+## Unreleased
+
+### 0.6.0-dev.2
+
+#### Added
+
+- Added bundled Skill recipes with bounded sample limits for reading text-flow overflow states, toggling frame `hideOverflow`, shrinking or sequentially resizing an unlinked, unrotated, unsheared, fixed-width single text frame to known heights, and vetting candidate bottom-tightening heights. The samples returned `None=1`, `Safe=2` and `Warn=3`. `Unknown=0` appeared only in the enum definition.
+
+#### Changed
+
+- Set a 30-second host timeout for all tool calls in Codex, Claude Code, and ZCode. ZCode also applies separate 30-second timeouts to connection and initial tool discovery.
+- Updated the bundled Skill's text layout and overflow guidance to check `textFlow.getOverflowInfo().state` rather than relying on `storyRange`, `canHideOverflow`, `overflow.position`, glyph bounds, or identical renders alone, and to stop accepting a candidate frame height when `Safe`, `Warn`, `Unknown`, readback failure, or an already-overflowing baseline occurs. In the trailing-empty-paragraph sample, the baseline returned `None` and the candidate returned `Safe` with identical rendered pixels.
+- Clarified in the bundled Skill and both READMEs that no general automatic-height SDK command is verified, and noted in the bundled Skill that frame insets, first-baseline advance, columns, and per-line layout rectangles remain unavailable in the inspected SDK interfaces.
+
 ## 2026-12-01
 
 ### 0.6.0-dev.1

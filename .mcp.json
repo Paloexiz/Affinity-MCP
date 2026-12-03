@@ -11,7 +11,8 @@
         "AFFINITY_MCP_PROTOCOL_VERSION": "2025-11-25"
       },
       "enabled": true,
-      "timeoutMs": 60000
+      "timeout": 30000,
+      "timeoutMs": 30000
     }
   }
 }

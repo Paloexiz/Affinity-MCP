@@ -36,6 +36,9 @@ assert.equal(codexMarket.plugins.length, 1);
 assert.equal(codexMarket.plugins[0].source.path, "./");
 const codexLaunch = codex.mcpServers["affinity-by-canva"];
 const sharedLaunch = readJson(".mcp.json").mcpServers["affinity-by-canva"];
+assert.equal(codexLaunch.tool_timeout_sec, 30);
+assert.equal(sharedLaunch.timeout, 30_000, "Claude Code reads milliseconds");
+assert.equal(sharedLaunch.timeoutMs, 30_000, "ZCode reads milliseconds");
 // Exercise literal replacement characters as well as spaces and Unicode.
 const scratch = mkdtempSync(join(tmpdir(), "affinity-mcp-test-affinity plugin-中文-$&-$'-$`-${literal}-"));
 const pluginFiles = [".codex-plugin", ".claude-plugin", ".agents/plugins", ".mcp.json", "skills", "assets", "README.md", "README.zh-cn.md", "PRIVACY.md", "PRIVACY.zh-cn.md", "TERMS.md", "TERMS.zh-cn.md", "CHANGELOG.md", "CHANGELOG.zh-cn.md", "LICENSE", "LICENSE.upstream", "NOTICE"];
@@ -273,8 +276,19 @@ async function handleRequest(req, res) {
     }
   }
   if (msg.method === "tools/list") result = Object.hasOwn(msg.params, "cursor")
-    ? { tools: [{ name: "second", inputSchema: { type: "object" } }] }
-    : { tools: [{ name: "execute_script", inputSchema: { type: "object" } }], nextCursor: "page2" };
+    ? { tools: [{ name: "second", inputSchema: { type: "object" }, _meta: { timeoutMs: 1_000, label: "second" } }] }
+    : {
+      tools: [
+        {
+          name: "execute_script",
+          inputSchema: { type: "object", properties: { timeoutMs: { type: "number" } } },
+          _meta: { timeoutMs: 90_000, label: "first" },
+        },
+        { name: "extra", inputSchema: { type: "object" }, _meta: { timeoutMs: 40_000 } },
+      ],
+      nextCursor: "page2",
+      _meta: { timeoutMs: 42 },
+    };
   if (msg.method === "tools/list" && !Object.hasOwn(msg.params, "cursor")) {
     if (["smoke_empty_cursor", "smoke_repeated_empty_cursor"].includes(upstreamMode)) result.nextCursor = "";
     if (upstreamMode === "smoke_invalid_cursor") result.nextCursor = null;
@@ -434,14 +448,30 @@ async function check(framed, launch, label = "direct", timeout, diagnostics = fa
     for (const response of await Promise.all(batch)) assert.deepEqual(response.result, {});
     assert.equal((await badJson).error.code, -32700);
     upstreamMode = "connect_http";
-    assert.ok((await rpc("tools/list")).result.tools.some(tool => tool.name === "execute_script"), "Offline discovery retains fallback tools");
+    const fallback = (await rpc("tools/list")).result.tools;
+    assert.equal(fallback.length, 11);
+    assert.ok(fallback.some(tool => tool.name === "execute_script"), "Offline discovery retains fallback tools");
+    assert.ok(fallback.every(tool => tool._meta?.timeoutMs === undefined), "Fallback tools inherit the server timeout");
     upstreamMode = "normal";
     const callsBeforeDiscovery = calls.length;
     const first = (await rpc("tools/list")).result;
     assert.equal(calls.slice(callsBeforeDiscovery).find(call => call.method === "initialize").params.protocolVersion, env.AFFINITY_MCP_PROTOCOL_VERSION, "Affinity negotiation uses its independent configured version");
     assert.equal(calls.slice(callsBeforeDiscovery).find(call => call.method === "initialize").params.clientInfo.version, codex.version, "Upstream clientInfo reports the complete plugin version, including its development suffix");
     assert.equal(first.nextCursor, "page2");
-    assert.equal((await rpc("tools/list", { cursor: first.nextCursor })).result.tools[0].name, "second");
+    assert.deepEqual(first._meta, { timeoutMs: 42 }, "Page metadata is independent of tool timeouts");
+    assert.deepEqual(first.tools, [
+      {
+        name: "execute_script",
+        inputSchema: { type: "object", properties: { timeoutMs: { type: "number" } } },
+        _meta: { label: "first" },
+      },
+      { name: "extra", inputSchema: { type: "object" }, _meta: {} },
+    ]);
+    const second = (await rpc("tools/list", { cursor: first.nextCursor })).result;
+    assert.deepEqual(second.tools, [
+      { name: "second", inputSchema: { type: "object" }, _meta: { label: "second" } },
+      { name: "read_sdk_documentation_topic", inputSchema: { type: "object" } },
+    ]);
     assert.equal((await rpc("tools/list", { cursor: "" })).result.tools[0].name, "second", "An empty string cursor is a valid opaque cursor");
     assert.equal(calls.at(-1).params.cursor, "");
     upstreamMode = "empty_cursor_error";
@@ -1006,7 +1036,7 @@ try {
     assert.equal(checked.proxySha256, createHash("sha256").update(readFileSync(join(scratch, "skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs"))).digest("hex"));
     assert.match(checked.nodeVersion, /^v\d+\.\d+\.\d+$/);
     assert.equal(checked.applicationBuild, null);
-    assert.equal(checked.tools, 3);
+    assert.equal(checked.tools, 4);
     assert.equal(checked.fallback, false);
     assert.deepEqual(calls.slice(before).map(c => c.method), ["initialize", "notifications/initialized", "tools/list", "tools/list", "tools/call"]);
     assert.equal(calls.at(-1).params.name, "read_sdk_documentation_topic");
@@ -1101,7 +1131,7 @@ try {
     const checked = await checkInstalledConnection(scratch, config);
     upstreamMode = "normal";
     assert.equal(checked.status, "PASS");
-    assert.equal(checked.tools, 3);
+    assert.equal(checked.tools, 4);
     const posted = calls.slice(before);
     assert.deepEqual(posted.map(c => c.method), ["initialize", "notifications/initialized", "tools/list", "tools/list", "tools/call"]);
     assert.deepEqual(posted.filter(c => c.method === "tools/list").map(c => c.params), [{}, { cursor: "" }], "The opaque empty cursor is forwarded unchanged");
@@ -1126,7 +1156,7 @@ try {
       assert.equal(summary.status, "PASS", "The direct smoke entry must actually execute");
       assert.equal(summary.pluginRoot, realpathSync(scratch));
       assert.equal(summary.configuration, config);
-      assert.equal(summary.tools, 3);
+      assert.equal(summary.tools, 4);
       assert.equal(summary.fallback, false);
       assert.deepEqual(calls.slice(before).map(c => c.method), ["initialize", "notifications/initialized", "tools/list", "tools/list", "tools/call"]);
     }

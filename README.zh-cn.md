@@ -114,7 +114,6 @@ claude plugin install affinity-mcp@affinity-mcp
 - **文本框取消链接**：在已测文本链中，断开下游文本框后，全部文字会留在上游并可能溢出，断开的框和后续框都会变空；它不会按当前显示的内容拆分，也不会还原链接前各自的文字。断开首个框还可能清空整条文本流，常规断链不要直接操作链首框。已测行为与限制见[文本流说明](skills/affinity-mcp/references/sdk-verified.md#linked-text-flow)。
 - **文本排版与尺寸贴合**：根据换行和对齐需要选择艺术字或框架文本，并在画布上核对中文标点、混排样式和文字溢出。新建或改字后，Skill 默认会在允许范围内评估宽高能否跟着调整。目前 SDK 仍没有已验证的通用自动测高命令。对符合条件的未链接单文本框，可以按已知高度缩框，或尝试收紧底边；调框后再检查溢出、文字和排版，核对通过才采用新高度。其他情况下，已有文本框可能只更新文字、保留原尺寸，并单独说明剩余留白。详见[文本选型与内容适配](skills/affinity-mcp/references/text-and-typography.md#text-tool-choice-and-refit)。
 - **核对导出文件**：导出成功不代表出血位（Bleed）、多页排版、字体嵌入或自定义尺寸都符合预期，导出后请手动检查结果。详见[导出验证范围](skills/affinity-mcp/references/sdk-verified.md#verified-file-and-export-workflow)。
-- **超时怎么处理**：请求超时不等于操作没执行，脚本可能已经在 Affinity 里跑完了。重试前先看文档当前状态，避免同一处修改做两遍。
 
 <details>
 <summary>已知功能边界</summary>

@@ -208,7 +208,7 @@ class AffinitySseClient {
     const initialized = await this.request("initialize", {
       protocolVersion: AFFINITY_PROTOCOL_VERSION,
       capabilities: {},
-      clientInfo: { name: "affinity-mcp-proxy", version: "0.6.0-dev.1" },
+      clientInfo: { name: "affinity-mcp-proxy", version: "0.6.0-dev.2" },
     });
     if (this.streamError) throw this.streamError;
     if (typeof initialized.protocolVersion !== "string" || !isObject(initialized.capabilities) ||
@@ -413,7 +413,14 @@ class AffinitySseClient {
 
   async listTools(params = {}) {
     await this.connect();
-    return this.request("tools/list", params);
+    const result = await this.request("tools/list", params);
+    if (Array.isArray(result.tools)) {
+      // ZCode gives a tool's timeoutMs precedence over the server's call timeout.
+      for (const tool of result.tools) {
+        if (isObject(tool?._meta)) delete tool._meta.timeoutMs;
+      }
+    }
+    return result;
   }
 
 }
@@ -540,7 +547,7 @@ async function handleMessage(message) {
         sendResult(message.id, {
           protocolVersion: CLIENT_PROTOCOL_VERSION,
           capabilities: { tools: {} },
-          serverInfo: { name: "affinity-mcp", version: "0.6.0-dev.1" },
+          serverInfo: { name: "affinity-mcp", version: "0.6.0-dev.2" },
           instructions:
             "Use Affinity by Canva through its local MCP server. Read read_sdk_documentation_topic with filename 'preamble' before writing or executing scripts.",
         });

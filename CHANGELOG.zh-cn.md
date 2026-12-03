@@ -2,6 +2,20 @@
 
 [English](CHANGELOG.md) | 简体中文
 
+## 未发布
+
+### 0.6.0-dev.2
+
+#### 新增
+
+- 在随包 Skill 中新增带样本边界的工作流配方，支持读取文本流溢出状态、切换文本框 `hideOverflow`、对未链接且未旋转、无剪切的固定宽度单框按已知高度缩框或连续调框，以及按条件核验候选底边收紧高度。样本实际返回 `None=1`、`Safe=2`、`Warn=3`，`Unknown=0` 仅在枚举中读到。
+
+#### 变更
+
+- 将 Codex、Claude Code 和 ZCode 的所有工具调用宿主时限设为 30 秒。ZCode 的建连和首次工具发现也分别设为 30 秒时限。
+- 更新随包 Skill 的文本排版与溢出指引：要求通过 `textFlow.getOverflowInfo().state` 检查排文溢出，不再仅凭 `storyRange`、`canHideOverflow`、`overflow.position`、字形边界或相同渲染下结论；遇到 `Safe`、`Warn`、`Unknown`、读回失败或基线已溢出时，停止采用该候选框高。在末尾含空段的样本中，基线返回 `None`，候选返回 `Safe`，两者渲染像素相同。
+- 在随包 Skill 和两份 README 中明确仍无已验证的通用自动测高 SDK 命令，并在随包 Skill 中说明所查 SDK 接口仍未提供框内边距、首基线、分栏和逐行排文矩形的读写入口。
+
 ## 2026-12-01
 
 ### 0.6.0-dev.1

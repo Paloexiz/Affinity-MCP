@@ -1,6 +1,6 @@
 # Affinity MCP 架构说明
 
-本页以仓库中的[代理源码](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)和插件清单为依据；当前插件标识 `0.6.0-dev.1`。工作区改动不等于已发布新版本；SDK 操作在不同构建上的差异见 [SDK 索引](sdk/README.md)。
+本页以仓库中的[代理源码](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)和插件清单为依据；当前插件标识 `0.6.0-dev.2`。工作区改动不等于已发布新版本；SDK 操作在不同构建上的差异见 [SDK 索引](sdk/README.md)。
 
 ## 目标和边界
 
@@ -27,7 +27,7 @@ flowchart LR
 | [`.agents/plugins/marketplace.json`](../.agents/plugins/marketplace.json) | Codex 单插件索引，来源 `./` | 不定义 SDK 能力 |
 | [`.codex-plugin/plugin.json`](../.codex-plugin/plugin.json) | Codex 插件元数据、Skill 路径、内联 MCP 启动配置 | 不控制 Affinity 权限 |
 | [`.claude-plugin/`](../.claude-plugin/plugin.json) 与 [市场索引](../.claude-plugin/marketplace.json) | Claude Code / ZCode 共用插件描述与版本 | 不保证客户端实际已刷新缓存 |
-| [`.mcp.json`](../.mcp.json) | Claude Code / ZCode 共用 stdio 启动配置 | 不把 60 秒客户端配置传入代理的内部计时器 |
+| [`.mcp.json`](../.mcp.json) | Claude Code / ZCode 共用 stdio 启动配置，各宿主分别解释配置字段 | 宿主时限字段不设置代理的内部计时器 |
 | [隐私政策](../PRIVACY.zh-cn.md)与[服务条款](../TERMS.zh-cn.md)及英文版 | 随安装树提供数据处理说明、使用约定和公开联系入口；Codex 清单、Claude Code 清单与 ZCode 市场条目各声明对应的 HTTPS 政策链接 | 不替代第三方政策，也不增加 MIT 许可限制；清单 URL 的线上可用性须在发布后核验 |
 | [`skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs`](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs) | stdin 解析、请求路由、SSE 连接、响应关联、错误转发 | 不校验目标文档、不回滚 SDK 操作、不保存操作结果 |
 | [`scripts/affinity-mcp-proxy.test.mjs`](../scripts/affinity-mcp-proxy.test.mjs) | 模拟服务上的进程边界和打包配置回归 | 不证明真实 SDK 操作有效 |
@@ -101,7 +101,7 @@ SSE 流按 LF、CRLF 或裸 CR 分行：遇 CR 立即结束当前行，紧随的
 | 请求或事件 | 当前行为 | 实现依据 |
 | --- | --- | --- |
 | `initialize` | 客户端侧支持 `2025-11-25`。客户端请求其他字符串时，代理返回自己支持的版本，由客户端决定是否继续；protocolVersion 缺失或不是字符串时返回 `-32602`。这一步只在本地完成协商，不会连接 Affinity。 | 代理实现的 CLIENT_PROTOCOL_VERSION 与 initialize 分支；[MCP 版本协商](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle#version-negotiation) |
-| `tools/list` | 提供 cursor 时它必须是字符串，可以为空串；成功时原样转发结果和 `nextCursor`。未提供 cursor 时，发现失败返回 11 个静态备用工具；提供 cursor 时失败直接报错。 | 代理实现 |
+| `tools/list` | 提供 cursor 时它必须是字符串，可以为空串；在线发现成功时，代理从每页各工具的对象型 `_meta` 中移除 `timeoutMs`，保留其余工具字段、其他元数据和 `nextCursor`。未提供 cursor 时，发现失败返回 11 个静态备用工具；提供 cursor 时失败直接报错。 | 代理实现 |
 | `tools/call` | name 必须是字符串；arguments 若提供必须是对象，省略时按空对象处理。校验通过后才确保连接；已有同 ID 的调用在等待连接时，后一个调用返回 `-32600`。已经提交的调用不会自动重放。 | 代理实现 |
 | `resources/list`、`prompts/list` | 都返回空列表；SDK 文档需经由工具读取。 | 代理实现 |
 | `notifications/cancelled` | 合法通知按原客户端 ID 匹配，只取消仍在本地等待连接且尚未尝试 POST 的 `tools/call`；该调用不会提交，通知和该调用都不回包。其他并发调用和共享握手继续；已尝试提交的调用保持原行为，取消不保证回滚。 | 代理实现 |
@@ -127,9 +127,18 @@ SSE 流按 LF、CRLF 或裸 CR 分行：遇 CR 立即结束当前行，紧随的
 | 等待 endpoint | 50 次 × 100 ms | 最后一次等待结束后仍检查已收到的端点或流错误，再判定超时 |
 | 上游响应 pending | AFFINITY_MCP_REQUEST_TIMEOUT_MS，默认 30,000 ms | 从注册 pending 开始；POST 未结束时归因 post 阶段，否则为 response 阶段 |
 | 单个 POST | 同一环境配置 | 与连接 AbortSignal 合并，也用于 initialize 请求及 initialized 通知 |
-| 共用客户端 `.mcp.json` | `timeoutMs: 60000` | 客户端配置，不替换代理环境值；Codex 内联配置未设此字段 |
 
-依据是[代理实现](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)中的 REQUEST_TIMEOUT_MS、request 和 post，以及[共用配置](../.mcp.json)。该值允许 100～300000 的整数（毫秒），未设置时用默认值；空值、非整数和越界值启动即报错退出，stderr 不打印配置值。修改环境变量后需重启代理。初始 SSE 建连和等待 endpoint 是独立阶段，可串接或重叠，不是整次调用共用一个 deadline，客户端超时预算要相应覆盖。
+代理从进程环境读取 `AFFINITY_MCP_REQUEST_TIMEOUT_MS`，接受 100～300,000 之间的整数毫秒数，默认 30,000。空值、非整数和越界值会使代理在启动时报错退出，stderr 省略配置值。修改环境变量后需重启代理。初始 SSE 建连和等待 endpoint 各自计时。估算宿主需要等待多久时，要考虑多个阶段可能串接或重叠。见[代理实现](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)。
+
+宿主按各自的配置决定等待时间。
+
+| 宿主 | 宿主等待范围 |
+| --- | --- |
+| ZCode v4.0.0 | 共用配置的服务器级 `timeoutMs: 30000` 让建连和首次 `tools/list` 各有 30 秒等待时间，工具调用也使用该值。ZCode 原本允许有效的工具级 `_meta.timeoutMs` 覆盖服务器级时限；代理会从在线目录各页的工具元数据中移除该字段，11 个备用工具也不提供该字段。见[共用配置](../.mcp.json)、[插件解析](https://github.com/zai-org/zcode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/apps/zcode-cli/packages/adapters/src/plugins/mcp.ts#L215-L225)、[连接与发现](https://github.com/zai-org/zcode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/apps/zcode-cli/packages/adapters/src/mcp/index.ts#L1924-L1946)和[工具描述](https://github.com/zai-org/zcode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/apps/zcode-cli/packages/adapters/src/mcp/descriptor.ts#L30-L34)。 |
+| Claude Code 2.1.281 | 共用配置的服务器级 `timeout: 30000` 将工具调用时限设为 30 秒，优先于宿主环境变量 `MCP_TOOL_TIMEOUT`。服务器启动等待由 `MCP_TIMEOUT` 单独控制。见 [Anthropic 的工具调用时限](https://code.claude.com/docs/en/mcp#time-limits-on-mcp-tool-calls)。 |
+| Codex | [内联清单](../.codex-plugin/plugin.json)的 `tool_timeout_sec: 30` 将工具调用时限设为 30 秒；服务器启动等待另计。见 [Codex MCP 配置](https://developers.openai.com/codex/mcp/#other-configuration-options)。 |
+
+这些宿主时限不改变代理的 pending、POST 计时器及其环境变量覆盖。连接检查器有独立的总时限和单次 RPC 时限，不由上述宿主字段设置。宿主等待超时也不表示应用中的操作已取消或回滚。
 
 请求结果以先到达的终止事件为准：SSE 成功或上游错误可以在 POST 还在等待时完成请求；之后即使 POST 报错，该错误仍会被观察到，但不改变已经交付的结果。等待超时会移除 pending，此后的迟到成功或错误一律丢弃，不补发第二次响应。SSE 解析失败或断线会拒绝当前 pending，后续新请求可以重新连接。
 

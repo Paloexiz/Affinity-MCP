@@ -33,7 +33,7 @@ In Affinity, open **Settings → Model Context Protocol** and turn on **Enable A
 
 ![Affinity's Model Context Protocol settings panel](assets/affinity-mcp-settings.png)
 
-The default endpoint is `http://localhost:6767/sse`. Additional permissions can be configured as needed:
+The default endpoint is `http://localhost:6767/sse`. Enable the remaining permissions as needed:
 
 | Permission | Setting | Description |
 | --- | --- | --- |
@@ -73,16 +73,16 @@ claude plugin install affinity-mcp@affinity-mcp
 <details>
 <summary>ZCode</summary>
 
-Navigate to **Settings → Plugins → Create → Add Plugin Marketplace**, enter `Paloexiz/Affinity-MCP`, and install **affinity-mcp** from your personal marketplace. You can also specify a local repository path directly.
+Go to **Settings → Plugins → Create → Add Plugin Marketplace**, enter `Paloexiz/Affinity-MCP`, and install **affinity-mcp** from your personal marketplace. You can also add a local repository path directly.
 
 </details>
 
 > [!NOTE]
-> Installing the complete plugin is required to register the MCP server automatically; installing the standalone Skill cannot establish a connection.
+> Install the full plugin so the MCP server registers automatically. Installing only the Skill will not connect to Affinity.
 
 ### 3. Verify connection
 
-Send the following prompt to your AI client to verify connectivity:
+Send this prompt to your AI client to test the connection:
 
 > Connect to Affinity, list open documents, and do not make changes yet.
 
@@ -95,8 +95,8 @@ Send the following prompt to your AI client to verify connectivity:
 | Category | Supported operations |
 | --- | --- |
 | Typography | Create Artistic Text and Frame Text; edit content, font families, sizes, and paragraph styles; link text frames. |
-| Layer management | Inspect, select, rename, and reorder layers; toggle lock and visibility states. |
-| Layout & geometry | Align elements, resize objects, configure margins, draw primitive vector shapes, and adjust fills and strokes. |
+| Layer management | Inspect, select, rename, and reorder layers; toggle lock and visibility. |
+| Layout & geometry | Align and resize objects, set page margins, draw basic vector shapes, and adjust fills and strokes. |
 | Documents & exports | Save and reopen native documents; export to PNG, JPEG, SVG, PDF, and WebP. |
 
 Usage example:
@@ -111,18 +111,18 @@ For each operation's scope, limits, and verified cases, see the [operation guide
 
 ### Usage notes
 
-- **Saving and closing documents**: In two modified, never-saved samples on 3.3.1.4940 MacOS (2026-10-21), `closeAsync(callback)` and `doc.promises.close()` each closed one sample without a save prompt, discarding its content. To keep work, save within the user's authorization and verify the save. If the user explicitly chooses to discard it, close directly. If intent is unclear, confirm first. Do not rely on a UI save prompt. See [async close](skills/affinity-mcp/references/scripting-pitfalls.md#async-close).
-- **Unlinking text frames**: In the samples we tested, unlinking a frame that was not the front of the flow left the whole Story in the upstream frame and left the unlinked frame and the rest of the chain with an empty Story. It does not split the visible text, and it does not restore the separate texts you had before linking. Unlinking the front frame can clear the entire Story, so reject front-frame targets before any ordinary unlink. For the tested builds, target preconditions, and verification limits, see [linked text flow](skills/affinity-mcp/references/sdk-verified.md#linked-text-flow); these samples do not establish behavior for every chain or version.
-- **Text layout and fit**: Choose Artistic Text or Frame Text from the required wrapping and alignment. Check Chinese punctuation, mixed formatting and overflow on the canvas. After creating or editing text, the Skill assesses each adjustable dimension by default, within its limits. The SDK still has no verified general automatic-height command; bounded unlinked single-frame shrinking and overflow-state-gated bottom tightening are available only when their preconditions and readbacks pass. Otherwise, an existing frame may receive only the wording change, with any remaining space reported. See [Text tool choice and content adaptation](skills/affinity-mcp/references/text-and-typography.md#text-tool-choice-and-refit).
-- **Validate exported files**: A basic export that succeeds does not prove that bleeds, multi-page setups, font embedding, or custom dimensions came out as intended; check the result yourself. See [export verification scope](skills/affinity-mcp/references/sdk-verified.md#verified-file-and-export-workflow).
+- **Saving and closing documents**: In tests, `closeAsync` and `doc.promises.close()` closed never-saved documents without prompting and discarded their content. If you want to keep your work, save and verify it before closing instead of relying on a UI prompt. See [async close](skills/affinity-mcp/references/scripting-pitfalls.md#async-close) for tested cases and limits.
+- **Unlinking text frames**: In the tested chains, unlinking a downstream frame left the full text upstream, where it could overflow, while the unlinked frame and any frames after it became empty. It does not split visible lines across frames or restore the separate text from before linking. Unlinking the first frame can clear the entire text flow, so avoid unlinking the front frame directly. See [linked text flow](skills/affinity-mcp/references/sdk-verified.md#linked-text-flow) for tested cases and limits.
+- **Text layout and fit**: Pick Artistic Text or Frame Text based on your wrapping and alignment needs, and check Chinese punctuation, mixed styles, and overflow on the canvas. After creating or editing text, the Skill checks whether the width or height can be adjusted within your layout constraints. The SDK still has no verified general automatic-height command. For an eligible unlinked single frame, the Skill can shrink it to a known height or try tightening the bottom edge. It accepts the new height only after checking the resized frame for overflow and verifying the text and layout. Otherwise, an existing frame may only get the text update while keeping its size, with any extra space noted. See [text tool choice and content adaptation](skills/affinity-mcp/references/text-and-typography.md#text-tool-choice-and-refit).
+- **Check exported files**: A successful export does not guarantee that bleed, multi-page layouts, font embedding, or custom dimensions came out as expected. Inspect the exported files yourself. See [export verification scope](skills/affinity-mcp/references/sdk-verified.md#verified-file-and-export-workflow).
 - **Timeout handling**: A request timeout does not mean the operation failed; the script may already have run inside Affinity. Check the document state before retrying, or you may apply the same change twice.
 
 <details>
 <summary>Known limitations</summary>
 
-The MCP interface does not cover everything the Affinity desktop UI can do. For example, custom Chinese punctuation hanging rules and vertical text alignment inside frames have no working SDK entry points, and default brush creation and asynchronous file copy still raise exceptions in current builds. A 2026-10-22 [sample](skills/affinity-mcp/references/sdk-verified.md#linked-text-flow) on 3.3.1.4940 MacOS verified text flow through three linked frames across two spreads in one document, and a font-size change to a selected range crossing the first two frames' flow boundary. Verify other chain structures and advanced selections before use.
+The MCP interface does not cover everything available in Affinity's desktop UI. For example, we found no SDK control for custom Chinese punctuation hanging rules or vertical alignment inside a text frame, and default brush creation and async file copy still fail in tested builds. For linked text chains, verified cases include linking and unlinking two frames, flowing text through three frames across two spreads in one document, and changing the font size across a frame boundary ([details](skills/affinity-mcp/references/sdk-verified.md#linked-text-flow)); test other chain layouts and advanced selections before relying on them.
 
-For the full boundaries and test records, see the [SDK reference](skills/affinity-mcp/references/sdk-verified.md). For connectivity, permission, and scripting problems, see the [troubleshooting guide](skills/affinity-mcp/references/scripting-pitfalls.md).
+See the [SDK reference](skills/affinity-mcp/references/sdk-verified.md) for full limits and test records, and the [troubleshooting guide](skills/affinity-mcp/references/scripting-pitfalls.md) for connection, permission, and scripting issues.
 
 </details>
 
@@ -132,15 +132,15 @@ For the full boundaries and test records, see the [SDK reference](skills/affinit
 
 | Issue | Resolution |
 | --- | --- |
-| Connection fails | Verify Affinity is running with MCP enabled in Settings; confirm Node.js is installed (`node --version` ≥ 24.20, recommended 24.21+). Note: seeing tools in the client list does not indicate an active connection. |
-| Duplicate tools | Disable duplicate plugins or MCP entries providing overlapping Affinity tools. |
-| Updates not applied | Refresh the marketplace in your client, update the plugin, and restart the session to clear cached tools and Skill files. |
-| Permission denied | Verify that **Access files on your Desktop** is enabled in Affinity settings and the file resides within the user's Desktop directory. |
+| Connection fails | Make sure Affinity is running with MCP enabled in Settings, and check that Node.js is 24.20 or newer (`node --version`, 24.21+ recommended). Seeing Affinity tools in your client does not mean the connection is active. |
+| Duplicate tools | Disable any other plugin or MCP entry that also provides Affinity tools. |
+| Updates not applied | Refresh the marketplace in your client, update the plugin, and restart your session to clear cached tools and Skill files. |
+| Permission denied | Make sure **Access files on your Desktop** is enabled in Affinity Settings and the target file is inside your Desktop directory. |
 
 <details>
 <summary>Updating the plugin</summary>
 
-Refresh marketplace sources and perform updates:
+Refresh the marketplace source and update the plugin:
 
 **Codex CLI**:
 
@@ -156,7 +156,7 @@ claude plugin marketplace update affinity-mcp
 claude plugin update affinity-mcp@affinity-mcp
 ```
 
-**ZCode**: Refresh your personal marketplace and update. Restarting client sessions is recommended to load updated tools and reference guidelines.
+**ZCode**: Refresh your personal marketplace and update. After updating, we recommend restarting your session so the updated tools and references take effect.
 
 See the [Changelog](CHANGELOG.md) ([简体中文](CHANGELOG.zh-cn.md)) for release history.
 
@@ -166,7 +166,7 @@ See the [Changelog](CHANGELOG.md) ([简体中文](CHANGELOG.zh-cn.md)) for relea
 <details>
 <summary>Advanced: Connection smoke test</summary>
 
-With Affinity running and MCP enabled, execute from the plugin directory:
+With Affinity running and MCP enabled, run from the plugin directory:
 
 ```shell
 node skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs --plugin-root "<absolute-plugin-root>" --config codex
@@ -174,9 +174,9 @@ node skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs --plugin-root "<absolute
 
 Replace `<absolute-plugin-root>` with the absolute installation path; use `--config shared` for Claude Code / ZCode.
 
-The script checks the selected manifest and launch configuration, proxy version, online tool discovery, and SDK preamble. It does not verify the complete file set or its integrity. It does not execute document manipulation scripts, alter document data, or modify script panels. A passing check confirms only that the local interface of the selected copy is reachable; it does not prove that the UI loaded this copy.
+The script checks the selected manifest, launch config, and proxy version, runs online tool discovery, and reads the SDK preamble. It does not run document scripts or change documents, settings, or the script panel. A pass confirms that the selected plugin copy reached its configured MCP endpoint, not that your client UI loaded this copy or that the full package is intact.
 
-If the proxy returns a JSON-RPC error, the check shows its numeric code and any recognized failure phase and submission outcome. For example, `phase=connect, outcome=not_submitted` means the proxy could not connect and did not submit the tool call. If the configured endpoint returns a tool error while reading the SDK preamble, the check names the tool and shows a recognized diagnostic when available. It also reports when discovery used the fallback tool list.
+If the proxy returns a JSON-RPC error, the script prints the numeric code along with any recognized failure phase and submission status (for example, `phase=connect, outcome=not_submitted` means the proxy could not connect and never sent the call). If reading the SDK preamble returns a tool error, it names the tool and shows a recognized diagnostic when available. It also reports if discovery used the fallback tool list.
 
 </details>
 

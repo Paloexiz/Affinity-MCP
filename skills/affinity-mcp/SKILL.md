@@ -25,7 +25,8 @@ Follow all matching rows. Batch poster text edits and export need text, protecti
 
 | Task | Read |
 | --- | --- |
-| Create, edit or align text | [Text and typography](references/text-and-typography.md) |
+| Create, edit or align text, including numeric columns and hanging punctuation | [Text and typography](references/text-and-typography.md) |
+| Align shapes, icons or icons with text | [Visual alignment and grid constraints](references/page-geometry.md#visual-and-icon-alignment) |
 | Edit objects or work in batches | [Target scope](references/scripting-pitfalls.md#target-scope-and-coordinates) and [batch safety](references/scripting-pitfalls.md#batch-safety-gate). For batch text or layout edits, also follow the [representative layout gate](references/page-geometry.md#representative-layout-gate). |
 | Page layout, resize, Margin, Bleed, guides or print | [Check trim, Margin, Bleed and guides](references/page-geometry.md) before placement or geometry changes, even without a print request. |
 | Edge safety | [Inspection previews](references/inspection-preview.md) |
@@ -38,7 +39,7 @@ Guard the UUID in-script. Verify spread and protected objects. For authorized cr
 - [First collection item](references/scripting-pitfalls.md#execution-efficiency) uses `.first` or `.at(0)`. `[0]` returns `undefined`. Refresh after mutation.
 - [Insertion](references/scripting-pitfalls.md#target-scope-and-coordinates) via `Document.addNode()` returns `undefined`. Match builder `command.newNodes` by identity.
 - [Measurement](references/scripting-pitfalls.md#geometry-units-and-text) requires common coordinates and document-pixel/pt conversion for type.
-- [Renders](references/scripting-pitfalls.md#tool-results-and-previews) cap the long side at 1024 px. Read fine type and small displacements numerically.
+- [Renders](references/scripting-pitfalls.md#tool-results-and-previews) cap the long side at 1024 px. Read measurable geometry numerically and check optical placement in a [detail view](references/page-geometry.md#representative-layout-gate).
 
 Keep a recoverable batch baseline. Stop expansion on sample failure or rejection. Exclude the [chain front](references/sdk-verified.md#linked-text-flow) from ordinary unlinking: it can empty the Story. [Async close](references/scripting-pitfalls.md#async-close) discards unsaved work. Settle save or discard first.
 

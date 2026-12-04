@@ -2,6 +2,15 @@
 
 English | [简体中文](CHANGELOG.zh-cn.md)
 
+## Unreleased
+
+### 0.6.0-dev.4
+
+#### Changed
+
+- Previously focused on horizontal centering by full glyph bounds and on hanging Chinese punctuation, the bundled Skill’s text alignment guidance now recommends aligning digits vertically against a common reference when unit letters have descenders, moving only text objects that can shift independently, preserving the shared baseline and line spacing, and checking clearance below the last line’s descenders (if a fixed frame or native table cell has no verified way to move its text, assess the alignment visually and report the limitation).
+- The bundled Skill previously offered no dedicated guidance on visually aligning shapes, icons and labeled icons, and now covers geometric alignment on strict grids, optical centering by visible shape (retaining transparent bounds for positioning and allowing clearance for shadows), and aligning an icon with the first line or the whole multiline label before checking placement and agreed safety boundaries in detail views at the same scale and against the same reference.
+
 ## 2026-12-04
 
 ### 0.6.0-dev.3

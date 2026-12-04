@@ -91,13 +91,23 @@ For text outlines, use the [spread-coordinate measurement recipe](sdk-verified.m
 
 For an authorized conversion or reparenting, sample nested/scaled objects, fragmented text and a protected heading or logo. Compare full text, breaks, runs, effective type size, text scales, parent chains, spread bounds and wrapping. Preserve the source until an authorized replacement passes. Creating a node does not establish an in-place, format-preserving conversion.
 
+<a id="visual-and-icon-alignment"></a>
+## Visual alignment for icons, shapes and mixed layouts
+
+Use geometric alignment for a strict grid, print specification, pixel grid or fixed coordinates. Apply an optical offset only when the brief allows it. Respect the agreed Margin, Trim and Bleed boundaries.
+
+- **Asymmetric shapes and icons.** Compare the visible shape in its actual container. For a simple solid shape, its area centroid can suggest a candidate position. The comparison determines the direction and amount, including zero. Keep transparent padding as a layout reference while judging the visible shape alone. Exclude shadows and glows from the centering judgment and include them when checking collisions and safety clearances.
+- **Overshoot.** Name the reference edge the shape may cross and the safety edge it must respect. Translating a circle cannot extend it past both opposing edges at once. If the requested result needs scaling or outline editing, stop the move-only operation and obtain authorization for that change.
+- **Icons with labels.** Choose the text reference axis before placing the icon. For a multiline label, establish whether the icon aligns with the first line or with the whole block. Ask if the brief leaves that choice open. Follow the [text alignment workflow](text-and-typography.md#text-alignment-workflow) for digit bodies, shared baselines and which text objects may move. Confirm the icon’s identity, hierarchy, movement permission and expected spread displacement before moving it.
+
 <a id="representative-layout-gate"></a>
 ## Representative layout gate
 
 Confirm the [layout role scope](#target-scope-and-coordinates) and apply the [batch safety gate](scripting-pitfalls.md#batch-safety-gate) before expanding a layout edit. Select the [alignment target](text-and-typography.md#text-alignment-workflow) for each role: container, complete glyph ink, Chinese or numeric body, or shared baseline. Paragraph layout and block position may both need checking.
 
 - Retain text and breaks, character and paragraph runs, font heights, render/UI matrices, frame and content bounds in common coordinates, visibility, clipping and neighbor clearances.
-- Pair a plain number with one carrying a synthetic unit string with descenders, such as `2.5 pg/g`. Its complete ink extends below the numeric body. Sample Chinese and long English in narrow columns, multiline text, mixed sizes and nested objects where relevant. Include leading and closing 「」（） and trailing 。， when checking [body alignment and hanging](text-and-typography.md#optical-alignment-and-punctuation). An offset from one font and size is not transferable.
+- Match the sample to the task. Compare a plain number with the same digits plus a descending unit. For a single line, check digit placement across entries and clearance for the entire unit. For multiple lines, check digit rhythm, whole-block placement and space below the final descender. Sample an icon beside a multiline label against its chosen axis. For [Chinese hanging punctuation](text-and-typography.md#optical-alignment-and-punctuation), include opening and closing 「」（） and trailing 。， as applicable. Retain narrow Chinese and long English columns, mixed sizes and nested objects where relevant.
+- Compare detail views at the same scale and against the same reference. Include the border or gridline, comparison row, full descenders and nearest neighbor. Verify actual pixel dimensions and crop extent before calling a view 1:1. If detail is insufficient and no authorized full-resolution view is available, mark the visual result unverified and stop batch expansion. Record each intentional optical offset only in this batch’s baseline with its object, reference axis and offset value. Keep it out of document tags.
 - Compare the sample's visible lines, actual paragraph modes, glyph sizes, frame positions and neighbors. Check each linked frame's visible range and the ending in the final frame. Render details that affect appearance. A complete Story can overflow, and unseen text can still exist. Record mismatches per object before proceeding.
 
 ## Completion evidence

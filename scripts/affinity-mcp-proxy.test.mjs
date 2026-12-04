@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
-import { spawn, execFile } from "node:child_process";
+import { spawn, spawnSync, execFile, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { createHash } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, copyFileSync, cpSync, rmSync, realpathSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdtempDisposableSync, mkdirSync, copyFileSync, cpSync, rmSync, realpathSync, existsSync } from "node:fs";
 import { join, dirname, resolve, toNamespacedPath } from "node:path";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import { checkInstalledConnection } from "../skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs";
+import { checkProductionTree, productionAllowlist } from "./check-links.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const readJson = name => JSON.parse(readFileSync(join(root, name), "utf8"));
@@ -16,12 +17,41 @@ const codex = readJson(".codex-plugin/plugin.json");
 const claude = readJson(".claude-plugin/plugin.json");
 const claudeMarket = readJson(".claude-plugin/marketplace.json");
 const codexMarket = readJson(".agents/plugins/marketplace.json");
+const antigravity = readJson(".antigravity-plugin/plugin.json");
+const antigravityConfig = readJson("mcp_config.json");
 assert.equal(claudeMarket.plugins.length, 1);
 assert.equal(claudeMarket.plugins[0].source, "./");
 assert.equal(claudeMarket.plugins[0].name, codex.name);
 assert.equal(claude.name, codex.name);
 assert.equal(claude.version, codex.version);
 assert.equal(claudeMarket.plugins[0].version, codex.version);
+assert.equal(antigravity.$schema, "https://antigravity.google/schemas/v1/plugin.json");
+assert.equal(antigravity.name, codex.name);
+assert.equal(antigravity.displayName, "Community Tools for Affinity by Canva");
+assert.match(antigravity.description, /unofficial community plugin/i);
+assert.equal(antigravity.version, codex.version);
+assert.equal(antigravity.logo, "assets/affinity-mcp-icon.svg");
+assert.equal(antigravity.skills, undefined);
+assert.deepEqual(antigravity.author, codex.author);
+assert.equal(antigravity.homepage, codex.homepage);
+assert.equal(antigravity.repository, codex.repository);
+assert.equal(antigravity.license, codex.license);
+assert.ok(Array.isArray(antigravity.suggestedPrompts) && antigravity.suggestedPrompts.length > 0 && antigravity.suggestedPrompts.length <= 3);
+assert.ok(antigravity.suggestedPrompts.every(prompt => typeof prompt === "string" && /\S/.test(prompt)));
+const { shortDescription, brandColor } = codex.interface;
+assert.ok(typeof shortDescription === "string" && shortDescription.trim() && [...shortDescription].length <= 30,
+  "Codex listing subtitle must contain 1 to 30 characters");
+assert.doesNotMatch(shortDescription, /[\p{Cc}\u2028\u2029]/u,
+  "Codex listing subtitle must fit on one line and contain no control characters");
+if (brandColor !== undefined) {
+  assert.match(brandColor, /^#[0-9a-f]{6}$/i);
+  const [red, green, blue] = brandColor.slice(1).match(/../g).map(hex => {
+    const channel = parseInt(hex, 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  assert.ok(1.05 / (luminance + 0.05) >= 2, "Codex light-theme brand color needs 2:1 contrast against white");
+}
 for (const key of ["support", "privacyPolicy", "termsOfService"]) {
   const url = codex.interface[`${key}URL`];
   assert.equal(new URL(url).protocol, "https:");
@@ -36,15 +66,37 @@ assert.equal(codexMarket.plugins.length, 1);
 assert.equal(codexMarket.plugins[0].source.path, "./");
 const codexLaunch = codex.mcpServers["affinity-by-canva"];
 const sharedLaunch = readJson(".mcp.json").mcpServers["affinity-by-canva"];
+const antigravityLaunch = antigravityConfig.mcpServers["affinity-by-canva"];
 assert.equal(codexLaunch.tool_timeout_sec, 30);
 assert.equal(sharedLaunch.timeout, 30_000, "Claude Code reads milliseconds");
 assert.equal(sharedLaunch.timeoutMs, 30_000, "ZCode reads milliseconds");
-// Exercise literal replacement characters as well as spaces and Unicode.
-const scratch = mkdtempSync(join(tmpdir(), "affinity-mcp-test-affinity plugin-中文-$&-$'-$`-${literal}-"));
-const pluginFiles = [".codex-plugin", ".claude-plugin", ".agents/plugins", ".mcp.json", "skills", "assets", "README.md", "README.zh-cn.md", "PRIVACY.md", "PRIVACY.zh-cn.md", "TERMS.md", "TERMS.zh-cn.md", "CHANGELOG.md", "CHANGELOG.zh-cn.md", "LICENSE", "LICENSE.upstream", "NOTICE"];
-for (const name of pluginFiles) {
-  cpSync(join(root, name), join(scratch, name), { recursive: true });
+assert.equal(antigravityLaunch.timeoutSeconds, 30, "Antigravity reads seconds");
+assert.equal(antigravityLaunch.cwd, undefined, "Antigravity omits cwd");
+assert.deepEqual(antigravityLaunch.args, ["${PLUGIN_ROOT}/skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs"]);
+for (const [host, launch] of [["codex", codexLaunch], ["shared", sharedLaunch], ["antigravity", antigravityLaunch]]) {
+  assert.equal(launch.command, "node", `${host} command`);
+  assert.deepEqual(launch.env, {
+    AFFINITY_MCP_BASE_URL: "http://localhost:6767",
+    AFFINITY_MCP_PROTOCOL_VERSION: "2025-11-25",
+  }, `${host} default env`);
 }
+// Exercise literal replacement characters as well as spaces and Unicode.
+using fixtureDirectory = mkdtempDisposableSync(join(tmpdir(), "affinity-mcp-test-affinity plugin-中文-$&-$'-$`-${literal}-"));
+const scratch = fixtureDirectory.path;
+const read = name => readFileSync(join(root, name), "utf8");
+const pluginFiles = productionAllowlist(read, name => existsSync(join(root, name)));
+const revision = execFileSync("git", ["rev-parse", "--verify", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+const versioningUrl = `${codex.repository}/blob/${revision}/docs/versioning.md`;
+for (const { path, source, transform } of pluginFiles) {
+  const destination = join(scratch, path);
+  mkdirSync(dirname(destination), { recursive: true });
+  if (transform === "readme") {
+    const original = read(source);
+    assert.ok(original.includes("](docs/versioning.md)"), `Expected versioning guide link in ${source}`);
+    writeFileSync(destination, original.replaceAll("](docs/versioning.md)", `](${versioningUrl})`));
+  } else copyFileSync(join(root, source), destination);
+}
+checkProductionTree(scratch, pluginFiles, root);
 
 // Exercise the real process boundary; no Affinity documents are touched.
 const streams = new Map();
@@ -351,8 +403,13 @@ async function check(framed, launch, label = "direct", timeout, diagnostics = fa
   const env = { ...process.env, ...launch?.env, AFFINITY_MCP_BASE_URL: `http://127.0.0.1:${server.address().port}`, AFFINITY_MCP_PROTOCOL_VERSION: "2025-03-26" };
   delete env.AFFINITY_MCP_REQUEST_TIMEOUT_MS;
   if (timeout !== undefined) env.AFFINITY_MCP_REQUEST_TIMEOUT_MS = timeout;
+  const expandLaunchArg = arg => launch === antigravityLaunch
+    ? arg.replaceAll("${PLUGIN_ROOT}", () => scratch)
+    : launch === sharedLaunch
+      ? arg.replaceAll("${CLAUDE_PLUGIN_ROOT}", () => scratch)
+      : arg;
   const child = spawn(launch?.command ?? process.execPath,
-    launch ? launch.args.map(arg => arg.replaceAll("${CLAUDE_PLUGIN_ROOT}", () => scratch)) : [join(root, "skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs")], {
+    launch ? launch.args.map(expandLaunchArg) : [join(root, "skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs")], {
     cwd: launch?.cwd ? resolve(scratch, launch.cwd) : tmpdir(),
     env,
     stdio: ["pipe", "pipe", "pipe"],
@@ -878,6 +935,66 @@ async function checkStdioDetection() {
   console.log("PASS stdio detection: c/C recovery, header-like bad input, legacy header order/case/extensions and observed header/UTF-8 splits");
 }
 
+async function checkStdioLimits() {
+  const messageLimit = 16 * 1024 * 1024, headerLimit = 16 * 1024;
+  const proxy = join(root, "skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs");
+  const ping = JSON.stringify({ jsonrpc: "2.0", id: "中", method: "ping" });
+  const reply = JSON.stringify({ jsonrpc: "2.0", id: "中", result: {} });
+  const header = length => `Content-Length: ${length}\r\n\r\n`;
+  const sizedHeader = bytes => `Content-Length: ${Buffer.byteLength(ping)}\r\nX: `.padEnd(bytes - 4) + "\r\n\r\n";
+  const padded = ping + " ".repeat(messageLimit - Buffer.byteLength(ping));
+  function run(input, output, error) {
+    const child = spawnSync(process.execPath, [proxy], { input, encoding: "utf8", timeout: 10000 });
+    assert.ifError(child.error);
+    assert.equal(child.status, error ? 1 : 0);
+    assert.equal(child.stderr, error ? `Affinity MCP stdio ${error} exceeds the input limit\n` : "");
+    assert.equal(child.stdout, output);
+  }
+  const framedReply = header(Buffer.byteLength(reply)) + reply;
+  const parseError = JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Invalid JSON" } });
+  run("c is not a header".padEnd(headerLimit + 1) + "\n" + ping + "\n", parseError + "\n" + reply + "\n");
+  run(padded + "\n" + ping + "\n", (reply + "\n").repeat(2));
+  run(header(messageLimit) + padded + sizedHeader(headerLimit) + ping, framedReply.repeat(2));
+  run(sizedHeader(headerLimit) + ping, framedReply);
+  run(padded + " ", "", "message");
+  run(header(messageLimit + 1), "", "message");
+  run(sizedHeader(headerLimit + 1), "", "header");
+  run(header(Buffer.byteLength(ping)) + ping + sizedHeader(headerLimit + 1), framedReply, "header");
+  const longId = "x".repeat(256 * 1024);
+  const largePing = ping.replace("中", longId), largeReply = reply.replace("中", longId);
+  run(header(Buffer.byteLength(largePing)) + largePing + header(messageLimit + 1),
+    header(Buffer.byteLength(largeReply)) + largeReply, "message");
+  const call = JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "read_sdk_documentation_topic", arguments: { filename: "preamble" } } });
+  const request = header(Buffer.byteLength(call)) + call;
+  for (const waitingForEndpoint of [false, true]) {
+    const before = calls.length;
+    upstreamMode = waitingForEndpoint ? "endpoint_missing" : "normal";
+    const child = spawn(process.execPath, [proxy], {
+      env: { ...process.env, AFFINITY_MCP_BASE_URL: `http://127.0.0.1:${server.address().port}` },
+    });
+    const closed = once(child, "close");
+    let stderr = "";
+    child.stderr.on("data", chunk => stderr += chunk);
+    child.stdout.resume();
+    try {
+      if (waitingForEndpoint) {
+        const discovery = once(server, "request");
+        child.stdin.write(request);
+        await waitFor(discovery, "upstream discovery");
+        child.stdin.write(header(messageLimit + 1));
+      } else child.stdin.write(request + header(messageLimit + 1));
+      assert.deepEqual(await waitFor(closed, "input shutdown with stdin open"), [1, null]);
+      assert.equal(stderr, "Affinity MCP stdio message exceeds the input limit\n");
+      assert.equal(calls.length, before, "A pending handshake cannot submit after input shutdown");
+    } finally {
+      upstreamMode = "normal";
+      if (child.exitCode === null) child.kill();
+      await closed;
+    }
+  }
+  console.log("PASS stdio limits: per-message byte boundaries, legacy headers and following frames");
+}
+
 async function checkInvalidRequests(framed) {
   const input = [], expected = [];
   const encode = message => {
@@ -986,6 +1103,7 @@ let suiteSucceeded = false;
 try {
   await checkBasePaths();
   await checkStdioDetection();
+  await checkStdioLimits();
   await checkSseLineEndings("\r");
   await checkSseLineEndings("\n");
   await checkSseLineEndings("\r\n", true);
@@ -1001,6 +1119,7 @@ try {
   await check(true);
   await check(false, codexLaunch, "Codex manifest");
   await check(false, sharedLaunch, "Claude Code / ZCode shared config");
+  await check(false, antigravityLaunch, "Antigravity config");
   await check(false, undefined, "diagnostics", "300", true);
   await check(false, undefined, "minimum timeout", "100");
   await check(false, undefined, "maximum timeout", "300000");
@@ -1023,11 +1142,13 @@ try {
     [".codex-plugin/plugin.json", { ...codex, mcpServers: { "affinity-by-canva": { ...codexLaunch, env: { ...codexLaunch.env, ...mockEnv } } } }],
     [".claude-plugin/plugin.json", claude],
     [".mcp.json", { mcpServers: { "affinity-by-canva": { ...sharedLaunch, env: { ...sharedLaunch.env, ...mockEnv } } } }],
+    [".antigravity-plugin/plugin.json", antigravity],
+    ["mcp_config.json", { mcpServers: { "affinity-by-canva": { ...antigravityLaunch, env: { ...antigravityLaunch.env, ...mockEnv } } } }],
   ]) {
     mkdirSync(dirname(join(scratch, file)), { recursive: true });
     writeFileSync(join(scratch, file), JSON.stringify(value));
   }
-  for (const config of ["codex", "shared"]) {
+  for (const config of ["codex", "shared", "antigravity"]) {
     const before = calls.length;
     const checked = await checkInstalledConnection(scratch, config);
     assert.equal(checked.status, "PASS");
@@ -1042,8 +1163,9 @@ try {
     assert.equal(calls.at(-1).params.name, "read_sdk_documentation_topic");
   }
   const legacyRoot = join(scratch, "affinity-mcp-test-legacy-plugin");
-  for (const name of pluginFiles) {
-    cpSync(join(scratch, name), join(legacyRoot, name), { recursive: true });
+  for (const { path } of pluginFiles) {
+    mkdirSync(dirname(join(legacyRoot, path)), { recursive: true });
+    copyFileSync(join(scratch, path), join(legacyRoot, path));
   }
   mkdirSync(join(legacyRoot, "scripts"));
   const legacyProxy = join(legacyRoot, "scripts/affinity-mcp-proxy.mjs");
@@ -1062,10 +1184,14 @@ try {
     assert.equal(checked.status, "PASS");
     assert.deepEqual(calls.slice(before).map(c => c.method), ["initialize", "notifications/initialized", "tools/list", "tools/list", "tools/call"]);
   }
+  const legacyAntigravity = JSON.parse(readFileSync(join(legacyRoot, "mcp_config.json"), "utf8"));
+  legacyAntigravity.mcpServers["affinity-by-canva"].args = ["${PLUGIN_ROOT}/scripts/affinity-mcp-proxy.mjs"];
+  writeFileSync(join(legacyRoot, "mcp_config.json"), JSON.stringify(legacyAntigravity));
+  await assert.rejects(checkInstalledConnection(legacyRoot, "antigravity"), /Unsupported proxy path/);
   const skillOnly = join(scratch, "affinity-mcp-test-skill-only");
   cpSync(join(scratch, "skills/affinity-mcp"), skillOnly, { recursive: true });
   const beforeRejectedInstall = calls.length;
-  for (const config of ["codex", "shared"]) await assert.rejects(checkInstalledConnection(skillOnly, config), /Cannot read .*plugin\.json/);
+  for (const config of ["codex", "shared", "antigravity"]) await assert.rejects(checkInstalledConnection(skillOnly, config), /Cannot read .*plugin\.json/);
   const installedCodexPath = join(scratch, ".codex-plugin/plugin.json");
   const installedCodex = JSON.parse(readFileSync(installedCodexPath, "utf8"));
   const savedArgs = installedCodex.mcpServers["affinity-by-canva"].args;
@@ -1076,7 +1202,7 @@ try {
   writeFileSync(installedCodexPath, JSON.stringify(installedCodex));
   assert.equal(calls.length, beforeRejectedInstall, "Bare Skills and arbitrary proxy paths fail before upstream calls");
   console.log("PASS plugin layouts: complete new/legacy plugins, exact identity/hash, bare Skill and arbitrary path refusal");
-  for (const config of ["codex", "shared"]) {
+  for (const config of ["codex", "shared", "antigravity"]) {
     const before = calls.length;
     initializeResultOverride = {};
     await assert.rejects(checkInstalledConnection(scratch, config), { stage: "tools/call", message: /JSON-RPC error -32603 \(phase=upstream, outcome=not_submitted\).*Discovery used fallback tools/ });
@@ -1087,7 +1213,7 @@ try {
     await assert.rejects(checkInstalledConnection(scratch, config), /fallback/i);
     assert.deepEqual(calls.slice(fallbackBefore).map(call => call.method), ["initialize", "initialize", "notifications/initialized", "tools/call"], "A healthy preamble after failed discovery cannot hide fallback");
   }
-  console.log("PASS upstream initialization: invalid fields/version, concurrent rejection, no submission, recovery and both-config smoke refusal");
+  console.log("PASS upstream initialization: invalid fields/version, concurrent rejection, no submission, recovery and all-config smoke refusal");
   const preambleProxy = join(scratch, "skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs");
   const preambleExitFile = join(scratch, "affinity-mcp-test-preamble-exit.json");
   try {
@@ -1096,7 +1222,7 @@ try {
       "const preambleExitFile = " + JSON.stringify(preambleExitFile) + ";\n" +
       "writePreambleExit(preambleExitFile, JSON.stringify({ pid: process.pid }));\n" +
       "process.on('exit', code => writePreambleExit(preambleExitFile, JSON.stringify({ pid: process.pid, code })));\n");
-    for (const config of ["codex", "shared"]) {
+    for (const config of ["codex", "shared", "antigravity"]) {
       rmSync(preambleExitFile, { force: true });
       preambleContentOverride = [{ type: "text", text: [preambleText] }];
       await assert.rejects(checkInstalledConnection(scratch, config), error => {
@@ -1124,8 +1250,8 @@ try {
     copyFileSync(join(root, "skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs"), preambleProxy);
     rmSync(preambleExitFile, { force: true });
   }
-  console.log("PASS preamble text validation: malformed and mixed blocks fail, valid multi-block text, both configs and EOF cleanup");
-  for (const config of ["codex", "shared"]) {
+  console.log("PASS preamble text validation: malformed and mixed blocks fail, valid multi-block text, all configs and EOF cleanup");
+  for (const config of ["codex", "shared", "antigravity"]) {
     const before = calls.length;
     upstreamMode = "smoke_empty_cursor";
     const checked = await checkInstalledConnection(scratch, config);
@@ -1148,7 +1274,7 @@ try {
   const smokeEntry = join(scratch, "skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs");
   const entries = process.platform === "win32" ? [smokeEntry, toNamespacedPath(smokeEntry)] : [smokeEntry];
   for (const entry of entries) {
-    for (const config of ["codex", "shared"]) {
+    for (const config of ["codex", "shared", "antigravity"]) {
       const before = calls.length;
       const result = await execNode(process.execPath, [entry, "--plugin-root", scratch, "--config", config], { cwd: tmpdir(), timeout: 10000, windowsHide: true });
       assert.equal(result.stderr, "");
@@ -1179,7 +1305,7 @@ try {
   const fallbackDiagnostic = "Discovery used fallback tools; online discovery was not verified";
   const privateText = "File not found: /private/example/synthetic-file?token=example-secret\nSynthetic user document";
   const rpcFailure = "FAIL tools/call: JSON-RPC error -32603 ";
-  for (const config of ["codex", "shared"]) {
+  for (const config of ["codex", "shared", "antigravity"]) {
     for (const [mode, content, expected] of [
       ...[null, 42, [], { text: privateText }, { type: 42 }, { type: "" }, { type: " " }].map(block => [
         "normal", [{ type: "text", text: preambleText }, block], "FAIL tools/call: Invalid preamble content block",
@@ -1212,7 +1338,7 @@ try {
   }
   preambleContentOverride = undefined;
   upstreamMode = "normal";
-  console.log("PASS smoke diagnostics: both CLI configs distinguish all six proxy failure phases, safe tool errors and discovery fallback");
+  console.log("PASS smoke diagnostics: all CLI configs distinguish all six proxy failure phases, safe tool errors and discovery fallback");
   for (const [mode, expected, budget] of [
     ["smoke_repeated_cursor", /cursor/i],
     ["smoke_rpc_error", /JSON-RPC/i],
@@ -1267,7 +1393,7 @@ try {
   installedShared.mcpServers["affinity-by-canva"].command = join("${CLAUDE_PLUGIN_ROOT}", "missing", "node.exe");
   writeFileSync(sharedPath, JSON.stringify(installedShared));
   await assert.rejects(checkInstalledConnection(scratch, "shared"), /Node version/i);
-  console.log("PASS installed smoke: both configs, pagination, identity, fallback, JSON-RPC/tool errors, empty/invalid preamble, timeout and invalid launchers");
+  console.log("PASS installed smoke: all configs, pagination, identity, fallback, JSON-RPC/tool errors, empty/invalid preamble, timeout and invalid launchers");
   suiteSucceeded = true;
 } finally {
   for (const gate of replyGates) gate.resolve();
@@ -1276,8 +1402,6 @@ try {
   server.closeAllConnections();
   await closed;
   await Promise.all([...requestHandlers]);
-  assert.equal(dirname(resolve(scratch)), resolve(tmpdir()));
-  rmSync(scratch, { recursive: true, force: true });
   if (suiteSucceeded) {
     assert.deepEqual(handlerErrors, [], "Every mock HTTP handler completed without an unobserved failure");
     const expectedPosts = [...upstreamReplies.values()].filter(record => record.expected).map(record => ({

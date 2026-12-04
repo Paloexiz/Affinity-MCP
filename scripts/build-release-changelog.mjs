@@ -24,11 +24,12 @@ function validateSummary(body, format, version) {
   if (body === format.marker) return;
   const sections = body.split(/^#### /m);
   if (sections.shift() !== "" || !sections.length) throw new Error(`Missing or invalid CHANGELOG summary for ${version}.`);
-  const used = new Set();
+  let previousCategory = -1;
   for (const section of sections) {
     const [category, ...lines] = section.trimEnd().split("\n");
-    if (!format.categories.includes(category) || used.has(category)) throw new Error(`Invalid release category for ${version}.`);
-    used.add(category);
+    const index = format.categories.indexOf(category);
+    if (index <= previousCategory) throw new Error(`Invalid release category for ${version}.`);
+    previousCategory = index;
     let hasItem = false;
     for (const line of lines) {
       if (!line.trim()) continue;

@@ -2,6 +2,24 @@
 
 [English](CHANGELOG.md) | 简体中文
 
+## 未发布
+
+### 0.6.0-dev.3
+
+#### 新增
+
+- 新增 Google Antigravity 原生插件支持，展示名为 **Community Tools for Affinity by Canva**（`.antigravity-plugin/plugin.json` 与 `mcp_config.json`，`timeoutSeconds: 30` 同时覆盖建连与首次工具发现以及单次工具调用），使 Google Antigravity 可发现并使用随包 Skill 与参考文档，并在连接检查器（`affinity-mcp-smoke.mjs`）中新增 `--config antigravity`。
+
+#### 变更
+
+- 缩短 Codex 插件副标题，并调深绿色品牌色，提高在白色背景上的对比度。
+- 收紧连接检查器（`affinity-mcp-smoke.mjs`）校验规则：拒绝已禁用的插件或服务器配置（`disabled: true` 及非布尔值）、本地启动配置与远程 `url`/`serverUrl` 混用，以及非法的 `type` 或 `enabled` 字段值（不再将 `""`、`null`、`false`、`0` 等 `type` 值误判为未配置）。
+
+#### 修复
+
+- 客户端发送过大的输入时，代理可能无限缓冲数据。现在，代理限制每条换行 JSON 不超过 16 MiB（不含 LF），旧式 `Content-Length` 帧的 body 不超过 16 MiB、头不超过 16 KiB（含 CRLFCRLF）；超限时向 stderr 输出固定诊断并以非零状态退出。上限按消息分别计算，不限制返回的 Affinity 预览。
+- 代理持续输出大量 stderr 时，连接检查器可能无限保留输出。现在，检查器在 stderr 原始字节超过 1 MiB 后报告失败，并继续排空余下输出而不再保留；原有 8 MiB stdout 上限和 stderr 限额内的备用列表诊断优先级保持不变。
+
 ## 2026-12-03
 
 ### 0.6.0-dev.2

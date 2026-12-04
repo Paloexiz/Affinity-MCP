@@ -1,14 +1,14 @@
 # Affinity MCP 架构说明
 
-本页以仓库中的[代理源码](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)和插件清单为依据；当前插件标识 `0.6.0-dev.2`。工作区改动不等于已发布新版本；SDK 操作在不同构建上的差异见 [SDK 索引](sdk/README.md)。
+本页以仓库中的[代理源码](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)和插件清单为依据；当前插件标识 `0.6.0-dev.3`。工作区改动不等于已发布新版本；SDK 操作在不同构建上的差异见 [SDK 索引](sdk/README.md)。
 
 ## 目标和边界
 
-本仓库提供一个插件，让 Codex、ZCode、Claude Code 经本机的 Node.js 代理访问 Affinity 的 MCP 服务。代理负责传输和消息转发；执行脚本、操作文档、生成预览由 Affinity 应用完成；随包 Skill 向 Agent 提供操作指导。仓库不自己实现文本或版面引擎，也没有逐一实现每个 SDK 方法。依据见[仓库说明](../README.md)、[代理实现](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)和 [Skill](../skills/affinity-mcp/SKILL.md)。
+本仓库提供一个插件，让 Codex、ZCode、Claude Code 和 Google Antigravity 经本机的 Node.js 代理访问 Affinity 的 MCP 服务。代理负责传输和消息转发；执行脚本、操作文档、生成预览由 Affinity 应用完成；随包 Skill 向 Agent 提供操作指导。仓库不自己实现文本或版面引擎，也没有逐一实现每个 SDK 方法。依据见[仓库说明](../README.md)、[代理实现](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)和 [Skill](../skills/affinity-mcp/SKILL.md)。
 
 ```mermaid
 flowchart LR
-    U[用户] --> C[Codex / ZCode / Claude Code]
+    U[用户] --> C[Codex / ZCode / Claude Code / Antigravity]
     M[插件清单] -->|启动配置| C
     S[随包 Skill 和 references] -. 操作指导 .-> C
     C <-->|stdio JSON-RPC| P[Node.js 代理进程]
@@ -25,15 +25,17 @@ flowchart LR
 | 文件或目录 | 职责 | 不属于它的职责 |
 | --- | --- | --- |
 | [`.agents/plugins/marketplace.json`](../.agents/plugins/marketplace.json) | Codex 单插件索引，来源 `./` | 不定义 SDK 能力 |
-| [`.codex-plugin/plugin.json`](../.codex-plugin/plugin.json) | Codex 插件元数据、Skill 路径、内联 MCP 启动配置 | 不控制 Affinity 权限 |
+| [`.codex-plugin/plugin.json`](../.codex-plugin/plugin.json) | Codex 插件元数据、Skill 路径、内联 MCP 启动配置。副标题按[目录展示规范](https://developers.openai.com/plugins/deploy/submission#listing-metadata)限制为 30 字符以内，可选浅色品牌色与白底的对比度至少为 2:1 | 不控制 Affinity 权限 |
 | [`.claude-plugin/`](../.claude-plugin/plugin.json) 与 [市场索引](../.claude-plugin/marketplace.json) | Claude Code / ZCode 共用插件描述与版本 | 不保证客户端实际已刷新缓存 |
 | [`.mcp.json`](../.mcp.json) | Claude Code / ZCode 共用 stdio 启动配置，各宿主分别解释配置字段 | 宿主时限字段不设置代理的内部计时器 |
+| [`.antigravity-plugin/plugin.json`](../.antigravity-plugin/plugin.json) | Antigravity 原生插件清单。安装标识为 `affinity-mcp`，展示名为 **Community Tools for Affinity by Canva**。清单声明随包图标，省略 `skills` 以自动发现默认 `skills/` | 遵循[官方清单 schema](https://antigravity.google/schemas/v1/plugin.json)（`additionalProperties: false`）；不设置策略链接 |
+| [`mcp_config.json`](../mcp_config.json) | Antigravity 插件 stdio 启动配置，通过 `${PLUGIN_ROOT}` 定位代理，省略 `cwd` | 不控制 Affinity 权限，也不设置代理内部计时器 |
 | [隐私政策](../PRIVACY.zh-cn.md)与[服务条款](../TERMS.zh-cn.md)及英文版 | 随安装树提供数据处理说明、使用约定和公开联系入口；Codex 清单、Claude Code 清单与 ZCode 市场条目各声明对应的 HTTPS 政策链接 | 不替代第三方政策，也不增加 MIT 许可限制；清单 URL 的线上可用性须在发布后核验 |
 | [`skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs`](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs) | stdin 解析、请求路由、SSE 连接、响应关联、错误转发 | 不校验目标文档、不回滚 SDK 操作、不保存操作结果 |
 | [`scripts/affinity-mcp-proxy.test.mjs`](../scripts/affinity-mcp-proxy.test.mjs) | 模拟服务上的进程边界和打包配置回归 | 不证明真实 SDK 操作有效 |
 | [`scripts/check-version.mjs`](../scripts/check-version.mjs) 与[回归](../scripts/check-version.test.mjs) | 在显式指定的渠道下检查版本格式、现行声明是否同步，以及可选的 Git 基准增量检查 | 不决定产品影响级别，不发布版本，也不验证宿主缓存或安装渠道切换 |
-| [正式版日志生成器](../scripts/build-release-changelog.mjs) | 校验两份全量日志的版本正文，每个分类须有条目，无变化标记与分类互斥。按日期提取正式版本并生成两份副本，开发仓库的默认链接检查也会校验这些副本 | 跨批次的取舍、兼容性影响及翻译含义由维护者复核 |
-| [`scripts/check-links.mjs`](../scripts/check-links.mjs)、[回归](../scripts/check-links.test.mjs)及[生产文件清单](../scripts/production-files.json) | 核对开发树的文档引用和生产文件来源。导出目录检查包括文件集合、安装引用及两份日志与正式版副本的字节比对 | 其他安装文件的内容、开发提交来源与实际运行另行核验 |
+| [正式版日志生成器](../scripts/build-release-changelog.mjs) | 校验两份全量日志的版本正文。每个版本按[双语日志规定的顺序](versioning.md#changelog-与正式交付)列出有条目的分类，可跳过空类；重复、倒序和未知分类均会失败。无变化标记与分类互斥。按日期提取正式版本并生成两份副本，开发仓库的默认链接检查也会校验这些副本 | 跨批次的取舍、兼容性影响及翻译含义由维护者复核 |
+| [`scripts/check-links.mjs`](../scripts/check-links.mjs)、[回归](../scripts/check-links.test.mjs)及[生产文件清单](../scripts/production-files.json) | 核对开发树的文档引用和生产文件来源。开发检查器使用仓库内固定的 [Marked 18.4.0](../scripts/vendor/marked/marked.mjs) 读取 Markdown 语法，再检查完整、折叠和快捷引用（含图片）的目标文件和锚点。[上游发布包](https://www.npmjs.com/package/marked/v/18.4.0)中的 ESM 与[许可证](../scripts/vendor/marked/LICENSE)仅供开发树使用，检查命令可直接离线运行。未使用的定义、普通方括号、转义的起始方括号、行内及围栏代码中的示例不会触发快捷引用检查。开发树与生产目录都从实际 HTML 开始标签读取 `id` 和 `name`。Markdown 缩进代码中的标签示例不会提供锚点，独立 HTML 文件中的缩进标签仍然有效。同一 Markdown 容器内，`<textarea>` 即使跨段，其内容也不提供锚点。检查器从结束标签之后继续收集锚点，仍按 Markdown 块边界检查来源链接。Markdown 的 ATX（`#`）和 Setext（`===`、`---` 下划线）标题共用片段命名规则，标题按出现顺序分配同页唯一的片段。遇到重名时从 `-1` 起跳过前面标题已占用的片段，包括标题文字中手写的数字后缀。`SKILL.md` 从开头成对 `---` 包围的 YAML 元数据之后开始检查 Markdown 正文。HTML 资源引用按 `href`、`src` 和 `xlink:href` 检查。导出目录检查包括文件集合、安装引用及两份日志与正式版副本的字节比对 | 其他安装文件的内容、开发提交来源与实际运行另行核验 |
 | [`skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs`](../skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs) | 指定安装副本后，核对所选清单和启动配置、代理版本、在线发现与 preamble | 不检查整包完整性或宿主 UI 加载的副本，也不验证 SDK 文档操作 |
 | [`skills/affinity-mcp/`](../skills/affinity-mcp/SKILL.md) | 单一 Skill 入口按任务组合五份参考页，分别处理文本与排版决策、脚本运行与写入安全、页面几何、预览检查和 SDK 操作配方 | 运行证据仍按应用构建和具体样本核对 |
 | [调框高度读回回归](../scripts/text-frame-resize.test.mjs) | 用内存桩运行[随包调框配方](../skills/affinity-mcp/references/sdk-verified.md#text-tool-choice-and-refit)，核对写后高度为有限数且绝对误差严格小于 `1e-7` | 真实应用中的调框、排文和渲染结果见[构建记录](sdk/3.3.3.5004-macos.md#text-frame-fit) |
@@ -55,6 +57,7 @@ flowchart LR
 | Codex | `.codex-plugin/plugin.json` 的 `interface.privacyPolicyURL`、`interface.termsOfServiceURL`；支持入口为 `interface.supportURL` | [官方清单字段](https://developers.openai.com/plugins/deploy/submission#listing-metadata)；实际展示由宿主或目录决定。 |
 | Claude Code | `.claude-plugin/plugin.json` 顶层的 `privacyPolicyUrl`、`termsOfServiceUrl`、`supportUrl` | [Anthropic 目录字段](https://code.claude.com/docs/en/plugins/manifest-reference#directory-listing-fields)供目录展示，运行时忽略；仅放在插件清单中。`2.1.281` 起校验器认可这些字段，旧版会告警并令严格校验失败。 |
 | ZCode | `.claude-plugin/marketplace.json` 的插件条目中使用 `privacyPolicy`、`termsOfService` | ZCode 在目录层读取展示信息，其[解析实现](https://github.com/zai-org/zcode/blob/aac4755666d09fdcd70272fcf063c077a639015f/apps/zcode-cli/packages/adapters/src/plugins/marketplace.ts#L2293)及[目录层决策](https://github.com/zai-org/zcode/blob/aac4755666d09fdcd70272fcf063c077a639015f/docs/adr/0001-store-listing-in-marketplace-catalog.md)与插件清单字段分开；README 继续提供通用入口。 |
+| Antigravity | 官方 [plugin.json schema](https://antigravity.google/schemas/v1/plugin.json) 设置 `additionalProperties: false`，未定义隐私或服务条款字段 | [`.antigravity-plugin/plugin.json`](../.antigravity-plugin/plugin.json) 保留 `homepage`、`repository` 与作者链接；随安装树分发的隐私政策、服务条款和 README 作为通用入口。 |
 
 共用市场保留 ZCode 的图标、翻译和政策扩展。Claude Code 把这些目录扩展视为未知字段并忽略：普通校验可以带告警通过，`--strict` 会把告警视为失败；这不等于政策文件缺失或运行时不兼容。[未知字段与校验规则](https://code.claude.com/docs/en/plugins/manifest-reference#unrecognized-fields)。
 
@@ -64,7 +67,7 @@ flowchart LR
 
 ## 连接和一次请求
 
-1. 客户端按插件清单启动 `node skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs`。Codex 以插件目录为 `cwd`；共用配置通过 `${CLAUDE_PLUGIN_ROOT}` 定位脚本。参见 [Codex 清单](../.codex-plugin/plugin.json)和[共用配置](../.mcp.json)。
+1. 客户端按插件清单启动 `node skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs`。Codex 以插件目录为 `cwd`；Claude Code / ZCode 共用配置通过 `${CLAUDE_PLUGIN_ROOT}` 定位脚本；Antigravity 通过 [`mcp_config.json`](../mcp_config.json) 中的 `${PLUGIN_ROOT}` 定位脚本并省略 `cwd`（Antigravity 在 `args`、`cwd` 和自定义 `env` 值中展开 `${PLUGIN_ROOT}`，不在 `command` 中展开）。参见 [Codex 清单](../.codex-plugin/plugin.json)、[共用配置](../.mcp.json)和 [Antigravity 配置](../mcp_config.json)。
 2. `initialize` 和 `ping` 由代理在本地直接回答，只有 `tools/list` 或 `tools/call` 才会触发与 Affinity 的惰性连接；所以 initialize/ping 成功不能证明应用已在线。
 3. 代理将 `AFFINITY_MCP_BASE_URL` 的路径视为目录，在其下向 `sse` 发起 GET。例如，基址路径 `/prefix` 与 `/prefix/` 都请求 `/prefix/sse`。收到 `endpoint` 事件后，代理将 `message` 解析为该目录下的 `/prefix/message`，而 `/message` 从站点根目录解析。只有查询串或片段的端点沿用配置中的原路径，例如基址路径为 `/prefix` 时，`?session=one` 指向 `/prefix?session=one`。空白地址和跨源地址在 endpoint 阶段被拒绝。代理只向已确认的非空同源地址发送 `initialize`，检查必需结果字段和选定的上游协议，校验通过才发送 `notifications/initialized`。
 4. 每次向上游发请求，代理都分配新的内部 ID，记在内存的 `pending` Map；请求经 HTTP POST 发出，结果从 SSE 返回。代理先区分上游的请求、通知和响应；只有有效响应能按内部 ID 完成对应 Promise，再用客户端原来的请求 ID 返回结果。上游请求用另一套 ID 关联，不会消费同 ID 的 `pending` 记录。
@@ -91,6 +94,8 @@ sequenceDiagram
 ```
 
 客户端默认换行分隔 JSON，也兼容旧的 `Content-Length` 帧。首次输入先把 c/C 开头的候选头暂存；只有完整 CRLF 头存在独立、非负十进制 `Content-Length` 行（其他字段名或值中的同名文本不算），才进入旧帧模式，body 长度也只从该字段读取。确认允许大小写、`Content-Type` 前置和附加头字段；候选出现非头行或完整头缺合法长度时，原缓冲按换行 JSON 处理，确认后输入/输出模式固定。输入是合法旧帧头但 body 未收全时，代理继续等待，不当作坏 JSON。日志输出到 stderr。MCP `2025-11-25` 标准 stdio 用换行分隔；当前代理对 Affinity 仍用独立 SSE 端点加 POST 的旧式 HTTP+SSE，不能因配置协议日期较新就称其为 Streamable HTTP 实现。[MCP transport 规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)。
+
+客户端输入按 UTF-8 原始字节计量：换行 JSON 每条最多 16 MiB，不含结尾 LF；旧帧 body 最多 16 MiB，头最多 16 KiB，包含结尾的 CRLFCRLF。多条消息各自计算。首次输入以 c/C 开头，前 16 KiB 用完仍是未结束的候选头时，下一字节按头上限处理。任一超限时代理停止读取 stdin、中止正在建立的上游连接，向 stderr 输出固定诊断，等已排队的输出写完后以非零状态退出；旧帧声明的 body 超限时，收到完整头后立即退出，不等待 body。这些输入上限不约束 Affinity 返回的预览输出。
 
 SSE 流按 LF、CRLF 或裸 CR 分行：遇 CR 立即结束当前行，紧随的 LF（即使落在下一分片）只作同一行结束符被消费；解码按 UTF-8 流式进行。非空行以第一个冒号拆字段名和值，值首单个 ASCII 空格移除；无冒号时整行作字段名、值为空。字段名精确匹配 `event` 或 `data`：裸 `event` 清空事件类型，裸 `data` 和 `data:` 都追加换行；注释和其他字段忽略。多行 `data` 用换行连接；只有空行触发事件派发，EOF 不补发未以空行结束的事件。参见 [WHATWG 事件流格式](https://html.spec.whatwg.org/multipage/server-sent-events.html#parsing-an-event-stream)。
 
@@ -137,8 +142,9 @@ SSE 流按 LF、CRLF 或裸 CR 分行：遇 CR 立即结束当前行，紧随的
 | ZCode v4.0.0 | 共用配置的服务器级 `timeoutMs: 30000` 让建连和首次 `tools/list` 各有 30 秒等待时间，工具调用也使用该值。ZCode 原本允许有效的工具级 `_meta.timeoutMs` 覆盖服务器级时限；代理会从在线目录各页的工具元数据中移除该字段，11 个备用工具也不提供该字段。见[共用配置](../.mcp.json)、[插件解析](https://github.com/zai-org/zcode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/apps/zcode-cli/packages/adapters/src/plugins/mcp.ts#L215-L225)、[连接与发现](https://github.com/zai-org/zcode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/apps/zcode-cli/packages/adapters/src/mcp/index.ts#L1924-L1946)和[工具描述](https://github.com/zai-org/zcode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/apps/zcode-cli/packages/adapters/src/mcp/descriptor.ts#L30-L34)。 |
 | Claude Code 2.1.281 | 共用配置的服务器级 `timeout: 30000` 将工具调用时限设为 30 秒，优先于宿主环境变量 `MCP_TOOL_TIMEOUT`。服务器启动等待由 `MCP_TIMEOUT` 单独控制。见 [Anthropic 的工具调用时限](https://code.claude.com/docs/en/mcp#time-limits-on-mcp-tool-calls)。 |
 | Codex | [内联清单](../.codex-plugin/plugin.json)的 `tool_timeout_sec: 30` 将工具调用时限设为 30 秒；服务器启动等待另计。见 [Codex MCP 配置](https://developers.openai.com/codex/mcp/#other-configuration-options)。 |
+| Google Antigravity | [`mcp_config.json`](../mcp_config.json) 的 `timeoutSeconds: 30` 同时覆盖两段限制：将“连接服务器并首次列出工具”的合计上限与每次工具调用上限都设为 30 秒（取代默认 300 秒建连发现与 180 秒单次调用）。该配置只控制宿主等待上限，不修改代理自身的 `GET /sse`（30,000 ms）、endpoint 等待（50 × 100 ms）与 `AFFINITY_MCP_REQUEST_TIMEOUT_MS`（默认 30,000 ms）计时器。见 [Antigravity MCP 超时说明](https://antigravity.google/docs/mcp#mcp-server-timeouts)。 |
 
-这些宿主时限不改变代理的 pending、POST 计时器及其环境变量覆盖。连接检查器有独立的总时限和单次 RPC 时限，不由上述宿主字段设置。宿主等待超时也不表示应用中的操作已取消或回滚。
+这些宿主时限不改变代理的 pending、POST 计时器及其环境变量覆盖；宿主计时器与代理内部计时器各自独立计时。连接检查器有独立的总时限和单次 RPC 时限，不由上述宿主字段设置。宿主等待超时也不表示应用中的操作已取消或回滚。
 
 请求结果以先到达的终止事件为准：SSE 成功或上游错误可以在 POST 还在等待时完成请求；之后即使 POST 报错，该错误仍会被观察到，但不改变已经交付的结果。等待超时会移除 pending，此后的迟到成功或错误一律丢弃，不补发第二次响应。SSE 解析失败或断线会拒绝当前 pending，后续新请求可以重新连接。
 
@@ -165,11 +171,11 @@ SSE 流按 LF、CRLF 或裸 CR 分行：遇 CR 立即结束当前行，紧随的
 
 开发参与平台包括 Windows、macOS 和 Linux；维护工具不能依赖个人机器路径，也不能只提供单一平台命令。[文档 hooks](hooks.md)采用跨平台 Node.js 实现，分别提供 PowerShell 和 POSIX 入口；其三平台测试与 Affinity SDK 的应用平台证据分开记录。
 
-版本检查只用 Node.js 内置模块，无额外依赖。静态模式核对三份清单和代理两处声明；开发渠道还要求文档四处身份完整一致。开发树若采用正式格式且有 `docs/`，也须同样完整同步；生产树可省略该目录。
+版本检查只用 Node.js 内置模块，无额外依赖。静态模式核对四份清单（Codex、Claude Code/ZCode、共用市场条目和 Antigravity）及代理两处声明；开发渠道还要求文档四处身份完整一致。开发树若采用正式格式且有 `docs/`，也须同样完整同步；生产树可省略该目录。
 
 CHANGELOG 的三级现行版本标题必须恰好匹配一个条目：待交付候选在“未发布”下，已交付版本在日期分组里。对已交付的开发版本和正式候选，检查器还核对日期日历有效性，但不确认实际发布事件。为只读核验旧树，检查器保留旧式日志标题的稳定版本检查；当前日志用日期分组和对应语言分类。
 
-静态模式不调用 Git。显式 `--from` 或 `--stable` 的增量模式要求 Git 2.45 及以上，解析本地 commit、核对基准声明并检查数字递增。Git 调用以参数数组传入并带全局 `--no-lazy-fetch`：部分克隆缺对象即失败，不隐式取远端对象；旧版 Git 不支持该选项也直接失败。检查失败不输出原始错误，也不自动 fetch、升级 Git 或更改引用。
+静态模式不调用 Git。显式 `--from` 或 `--stable` 的增量模式要求 Git 2.45 及以上，解析本地 commit、核对基准声明并检查数字递增。Git 调用以参数数组传入并带全局 `--no-replace-objects` 与 `--no-lazy-fetch`：以非递归 `ls-tree -z` 检查基准提交树中全部清单（`.codex-plugin/plugin.json`、`.claude-plugin/plugin.json`、`.claude-plugin/marketplace.json` 及存在时的 `.antigravity-plugin/plugin.json`）和代理路径的常规文件 blob（`100644`/`100755`），若目标路径为目录、符号链接等非常规条目直接失败；不存在 `.antigravity-plugin/plugin.json` 的历史基准按旧版三清单校验，存在该路径则必须读取并校验该清单，缺 blob、JSON 损坏或版本不一致都直接失败，不隐式取远端对象；旧版 Git 不支持这些选项也直接失败。检查失败不输出原始错误，也不自动 fetch、升级 Git 或更改引用。
 
 
 没有待交付内容时，省略英文 `Unreleased` / 中文“未发布”分组。检查器仍兼容历史空分组、中文标题和旧式 `[Unreleased]`，但拒绝重复分组。回归在开发与正式渠道下验证省略该分组的 LF/CRLF 日志及实际 CLI，并继续拒绝缺失日期、无效日期和重复版本条目。
@@ -178,7 +184,7 @@ CHANGELOG 的三级现行版本标题必须恰好匹配一个条目：待交付�
 
 正式格式回归还覆盖三种情况：开发树文档声明不一致、缺少部分必需文档、生产树整体省略 `docs/`。这样 `develop` 转正与随后同步的生产树可复用同一套正式检查，不放松版本、日期或增量约束。
 
-测试覆盖序号超过 9、跳号或倒退、切换目标后重置、基准缺失或不一致、单处版本遗漏。无远端临时仓库通过实际 CLI 验证未提交稳定候选的静态与增量检查，也验证缺失、版本错误、重复或无效日期日志条目会失败。历史基准只允许旧根目录或新 Skill 目录有一个代理入口，零个或两个都失败；当前文件系统仍只读新入口。两种历史布局都校验全部五处身份，并通过真实部分克隆确认缺 blob 时失败且不发生 fetch，pack 与本地对象集合保持不变。这些检查不能替代业务影响判断、实际交付证据或真实安装验收。检查方法见[两类检查](versioning.md#两类检查)。下文回归的实现均见[测试实现](../scripts/affinity-mcp-proxy.test.mjs)。
+测试覆盖序号超过 9、跳号或倒退、切换目标后重置、基准缺失或不一致、单处版本遗漏及当前树缺少 Antigravity 清单。无远端临时仓库通过实际 CLI 验证未提交稳定候选的静态与增量检查，也验证缺失、版本错误、重复或无效日期日志条目会失败。历史基准只允许旧根目录或新 Skill 目录有一个代理入口，零个或两个都失败；当前文件系统仍只读新入口。缺少 `.antigravity-plugin/plugin.json` 的旧提交按三清单核对；包含独立 Antigravity 清单 blob 的基准核对全部六处身份，并通过真实部分克隆分别验证缺代理 blob 与仅缺 Antigravity 清单 blob 时均失败且不发生 fetch，pack 与本地对象集合保持不变。这些检查不能替代业务影响判断、实际交付证据或真实安装验收。检查方法见[两类检查](versioning.md#两类检查)。下文回归的实现均见[测试实现](../scripts/affinity-mcp-proxy.test.mjs)。
 
 当前的测试命令是 `node scripts/affinity-mcp-proxy.test.mjs`。测试用本地模拟服务和真实子进程，覆盖两种帧格式、UTF-8 字节级拆分、同次输入多条消息、坏 JSON 恢复、通知不回包、分页、文本与图像透传、HTTP 503、配置默认值/边界/非法值、连接与 endpoint 等待、初始化与通知等待、POST 与 SSE 延迟竞态、迟到响应不重复、异常 SSE、断开不重放与重连、EOF、两段握手的版本与清单一致性，以及含空格、中文和字面美元符号的安装路径。安装目录身份按解析符号链接后的真实路径比较。关闭后检查完整响应集合和残留缓冲，避免漏掉迟到或额外回包。
 
@@ -186,7 +192,7 @@ CHANGELOG 的三级现行版本标题必须恰好匹配一个条目：待交付�
 
 回复 POST 的两种终态顺序分别受控。第一种：完整 body 已到但 HTTP 响应未放行时，业务 SSE 必须先完成；随后放行 503，并等代理关闭所属 SSE 才发下一个请求。第二种：不发业务成功 SSE，让回复的 HTTP 503 先终止请求，再核对原因和后续重连。旧连接迟到处理仍保留，但定时器不能证明跨连接处理顺序精确。等子进程关闭、服务停止收新请求、已接收 HTTP handler 排空后，测试按连接和 ID 排序，结构化比较上游回复完整集合；不限 JSON 字段顺序，但拒绝漏答、重复答、通知误答和未知 ID。失败清理同样释放门闩并等子进程退出。
 
-初始化结果的回归在两种 stdio 格式下，覆盖必需字段缺失、类型非法和返回协议不匹配；两套启动配置与 timeout 边界都使用有代表性的负例。并发调用共用一个失败握手时，测试会检查：没有 initialized，也没有业务提交；固定诊断不回显非法字段；之后的独立调用能重新连接。合法的最小字段、空 capabilities 和扩展信息仍然可以通过。两套连接检查配置都会拒绝持续的坏握手，也会拒绝“发现降级后重新连接、读到合法 preamble”的假在线结果。
+初始化结果的回归在两种 stdio 格式下，覆盖必需字段缺失、类型非法和返回协议不匹配；三套启动配置与 timeout 边界都使用有代表性的负例。并发调用共用一个失败握手时，测试会检查：没有 initialized，也没有业务提交；固定诊断不回显非法字段；之后的独立调用能重新连接。合法的最小字段、空 capabilities 和扩展信息仍然可以通过。三套连接检查配置都会拒绝持续的坏握手，也会拒绝“发现降级后重新连接、读到合法 preamble”的假在线结果。
 
 SSE 回归覆盖 LF、裸 CR、跨读取边界的 CRLF、混合行结束符、默认及显式 message 事件、多行 data、中文 UTF-8 字节级拆分，以及 EOF 丢弃未完成事件。字段回归通过普通 CLI 检查裸 `event`、`event:` 和 `event: ` 重置后的响应、注释与相似字段名被忽略，以及只移除一个 ASCII 空格。透明 JSON 解析观察器把解析委托给原生实现并记录专属样本，验证裸 `data`、`data:`、`data: ` 各自追加一个换行。末尾 CR 后的 LF 要等初始化 POST 才发送，以验证 CR 能及时派发 endpoint；中文后半段字节要等观察器确认同一解码实例收到前半段才继续发送。观察器只委托原生解码并报告输入，不改变生产解析逻辑；已有并发、超时和恢复用例仍通过普通 CLI 验证。
 
@@ -194,21 +200,21 @@ SSE 回归覆盖 LF、裸 CR、跨读取边界的 CRLF、混合行结束符、�
 
 初始模式识别和旧帧长度读取还覆盖这些情况：第一条输入是 c/C 开头的坏 JSON、出现像头部的坏输入后如何恢复、旧头的大小写、顺序、水平空白与附加字段、附加字段名称或值中的同名长度文本、字段值内的 U+2028/U+2029，以及头名称、冒号、长度、CR/LF、空行和中文 body 内部的分片。测试 IPC 观察器要等实际 stdin handler 收到前一段后才放行后一段；它检查完整回包格式、回包次数以及上游连接为零，同时保留普通直接 CLI 的对照。
 
-[可选连接检查](../skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs)独立于普通回归，使用选定安装副本的 Codex 配置或共用启动配置，只执行初始化、分页发现和读取 preamble。检查器核对所选清单、启动配置和代理版本一致性，拒绝不受支持的代理路径和缺少所选清单的单独 Skill；它不核对完整安装文件集合或文件完整性。回归夹具包含两套清单、市场索引、Skill/references/运行脚本、清单资源和署名文件，从夹具的检查器入口在另一工作目录执行；夹具核对插件版本和代理文件的精确 hash，这不是实际安装副本的完整性验证。
+[可选连接检查](../skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs)独立于普通回归，使用选定安装副本的 Codex 配置、共用启动配置（`shared`）或 Antigravity 配置（`antigravity`），只执行初始化、分页发现和读取 preamble。检查器核对所选清单、启动配置和代理版本一致性，拒绝不受支持的代理路径、禁用配置（清单或服务器条目 `disabled: true`、非法 `disabled` 类型、`enabled` 非缺省/`true`、`type` 非缺省/`"stdio"`）、本地配置混用远程 `url`/`serverUrl` 以及缺少所选清单的单独 Skill；它不核对完整安装文件集合或文件完整性。代理回归从生产允许清单读取源文件和目标路径，复制两份正式日志及生产 `.gitignore`，将双语 README 的版本说明链接固定到测试检出的提交。运行前核对夹具的完整文件集合、安装引用及两份日志的字节，再从另一工作目录运行夹具的检查器，核对插件版本和代理 hash。临时目录在创建时取得清理保护，建立失败和测试结束时都会释放。
 
-检查器按所选启动配置定位代理。Codex 的相对脚本路径要求清单显式指定 `cwd`。该目录须能按文件系统的实际路径进入，并指向插件根目录。省略 `cwd` 时须提供完整的绝对脚本路径。共用配置通过 `${CLAUDE_PLUGIN_ROOT}` 或完整的绝对路径定位脚本，子进程沿用调用者工作目录。共用检查只接受省略 `cwd` 或写成 `.` 的配置。Windows 上，以单个路径分隔符开头、没有盘符的路径仍依赖当前驱动器。两种配置都接受当前及旧版的代理布局。检查器核对安装目录的文件系统身份。布局中的路径分量只有大小写差异时，两个拼写须指向同一目录或文件。检查器按配置中的拼写把脚本参数传给 Node，随包 ES 模块的入口使用 `.mjs` 后缀。参见 [Codex 本地插件 cwd 解析](https://github.com/openai/codex/blob/39e7013b3fe7639f6f64e5dd3c0f9ed16729dc4c/codex-rs/codex-mcp/src/plugin_config.rs#L325-L333)和 [Claude Code 插件变量](https://code.claude.com/docs/en/plugins/manifest-reference#environment-variables)。
+检查器按所选启动配置定位代理。Codex 的相对脚本路径要求清单显式指定 `cwd`。该目录须能按文件系统的实际路径进入，并指向插件根目录。省略 `cwd` 时须提供完整的绝对脚本路径。共用配置通过 `${CLAUDE_PLUGIN_ROOT}` 或完整的绝对路径定位脚本，子进程沿用调用者工作目录。共用检查只接受省略 `cwd` 或写成 `.` 的配置。Antigravity 检查读取 `.antigravity-plugin/plugin.json` 与 `mcp_config.json`，只在 `args`、`cwd` 和自定义 `env` 值中展开 `${PLUGIN_ROOT}`，禁止在 `command` 中展开或交叉使用 `${CLAUDE_PLUGIN_ROOT}`，并保留路径里的字面 `$`；随包配置省略 `cwd` 以支持从安装目录外启动，若显式指定 `cwd` 则只接受展开后实际指向安装根目录的绝对路径，且仅接受随包代理路径 `skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs`。Windows 上，以单个路径分隔符开头、没有盘符的路径仍依赖当前驱动器。Codex 与 shared 配置保留对当前及旧版代理布局的兼容。检查器核对安装目录的文件系统身份。布局中的路径分量只有大小写差异时，两个拼写须指向同一目录或文件。检查器按配置中的拼写把脚本参数传给 Node，随包 ES 模块的入口使用 `.mjs` 后缀。参见 [Codex 本地插件 cwd 解析](https://github.com/openai/codex/blob/39e7013b3fe7639f6f64e5dd3c0f9ed16729dc4c/codex-rs/codex-mcp/src/plugin_config.rs#L325-L333)、[Claude Code 插件变量](https://code.claude.com/docs/en/plugins/manifest-reference#environment-variables)和 [Antigravity 插件变量](https://antigravity.google/docs/build-plugins)。
 
 运行 `node --test scripts/affinity-mcp-smoke.test.mjs` 可单独核对所选配置、子进程启动及退出诊断。所选配置文件顶层须为 JSON 对象。安装目录、启动工作目录或代理文件读取失败时，诊断保留文件系统错误码并省略绝对路径。
 
-分页 cursor 作为不透明字符串原样传递，空字符串也继续分页；只有 nextCursor 缺失才结束，非字符串或重复 cursor 明确失败。检查器复用既有 stderr 降级诊断，并在子进程关闭后检查。RPC 错误、工具错误、内容缺失/不匹配、超时及清理异常都不能通过。成功读取 preamble 后，非零退出、强制终止、额外的完整行或未写完的输出均报告 `cleanup`，即使额外行与最后一条响应在同一次读取中到达。标准输出有 8 MiB 的累计上限。若最后一条有效响应连同换行都在限额内，随后的超限输出归入 `cleanup`。若发现使用了备用工具列表，清理失败时仍报告 `tools/list`。若 preamble 读取本身失败，则保留 `tools/call` 的诊断，并附上已发生的发现降级。Node 版本按所选启动命令、环境和工作目录取得；插件版本与代理 hash 分开记录。没有应用构建或平台时保留空值，不把插件身份当应用身份。[连接检查 CLI 回归](../scripts/affinity-mcp-smoke.test.mjs)使用临时安装目录和 stdio 子进程核对这些诊断；代理集成回归另行覆盖在线分页、降级与握手。真实命令与边界见 [README](../README.zh-cn.md#检查真实安装连接)及 [MCP 分页规范](https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/pagination)。
+分页 cursor 作为不透明字符串原样传递，空字符串也继续分页；只有 nextCursor 缺失才结束，非字符串或重复 cursor 明确失败。检查器复用既有 stderr 降级诊断，并在子进程关闭后检查。RPC 错误、工具错误、内容缺失/不匹配、超时及清理异常都不能通过。成功读取 preamble 后，非零退出、强制终止、额外的完整行或未写完的输出均报告 `cleanup`，即使额外行与最后一条响应在同一次读取中到达。标准输出有 8 MiB 的累计上限；stderr 按原始字节累计最多 1 MiB，超限后检查失败，并继续排空后续输出而不再保留。若最后一条有效响应连同换行都在限额内，随后的超限输出归入 `cleanup`。若保留的 stderr 前缀含完整的备用工具列表标记，清理失败仍报告 `tools/list`；若 preamble 读取本身失败，则保留 `tools/call` 的诊断，并附上已发生的发现降级。Node 版本按所选启动命令、环境和工作目录取得；插件版本与代理 hash 分开记录。没有应用构建或平台时保留空值，不把插件身份当应用身份。[连接检查 CLI 回归](../scripts/affinity-mcp-smoke.test.mjs)使用临时安装目录和 stdio 子进程核对这些诊断；代理集成回归另行覆盖在线分页、降级与握手。真实命令与边界见 [README](../README.zh-cn.md#检查真实安装连接)及 [MCP 分页规范](https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/pagination)。
 
-代理返回 JSON-RPC 错误时，连接检查器显示数值错误码，并分别检查 `error.data.phase` 和 `outcome`。阶段限于 `connect`、`endpoint`、`post`、`response`、`sse`、`upstream`，提交状态限于 `not_submitted`、`unknown`。缺失或不识别的字段会被省略。原始错误正文和 `cause` 不进入检查报告。模拟服务通过两套启动配置验证这六种阶段及两种提交状态。
+代理返回 JSON-RPC 错误时，连接检查器显示数值错误码，并分别检查 `error.data.phase` 和 `outcome`。阶段限于 `connect`、`endpoint`、`post`、`response`、`sse`、`upstream`，提交状态限于 `not_submitted`、`unknown`。缺失或不识别的字段会被省略。原始错误正文和 `cause` 不进入检查报告。模拟服务通过三套启动配置验证这六种阶段及两种提交状态。
 
 配置的 MCP 端点在 `read_sdk_documentation_topic` 读取 `preamble` 时可以省略 `isError`。字段缺失或为 `false` 时，检查器继续校验内容；字段为非布尔值时，检查器以非零状态退出，报告 `Invalid preamble isError flag` 并省略原值。字段为 `true` 时，检查器报告端点返回的工具错误，标明工具和主题，并仅显示第一条与预置安全短语完整匹配的文本诊断，其余情况使用固定提示。同次发现若使用了备用工具列表，降级提示会附在原错误后。
 
-连接检查器用 Node 的 `import.meta.main` 区分“直接执行”和“作为模块导入”。回归通过真实 CLI 验证两种配置成功时的 JSON、无效参数的非零退出，以及导入时不运行检查。Windows 还覆盖指向同一入口的 namespaced 路径，避免因路径字符串不同而静默退出。[检查器](../skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs)、[Node.js 24 模块入口](https://nodejs.org/docs/latest-v24.x/api/esm.html#importmetamain)。
+连接检查器用 Node 的 `import.meta.main` 区分“直接执行”和“作为模块导入”。回归通过真实 CLI 验证三套配置成功时的 JSON、无效参数的非零退出，以及导入时不运行检查。Windows 还覆盖指向同一入口的 namespaced 路径，避免因路径字符串不同而静默退出。[检查器](../skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs)、[Node.js 24 模块入口](https://nodejs.org/docs/latest-v24.x/api/esm.html#importmetamain)。
 
-读取 preamble 成功时，检查器逐块检查响应。每个内容块都必须是 JSON 对象，`type` 必须是至少包含一个非空白字符的字符串。即使其他块已含完整 preamble，混入空值、数字、数组或缺少类型的对象也会使检查以非零状态退出，并显示固定提示 `Invalid preamble content block`。文本块还必须提供字符串 `text`，否则提示 `Invalid preamble text content`。合法文本按顺序拼接，可以和图像等其他类型混排。两套启动配置的回归覆盖了这些输入，也核对了错误输出不会包含原始内容。非法数组文本样本另通过临时测试副本的 PID 和退出记录确认代理在 EOF 后正常退出。[测试](../scripts/affinity-mcp-proxy.test.mjs)、[MCP TextContent 定义](https://modelcontextprotocol.io/specification/2025-11-25/schema)。
+读取 preamble 成功时，检查器逐块检查响应。每个内容块都必须是 JSON 对象，`type` 必须是至少包含一个非空白字符的字符串。即使其他块已含完整 preamble，混入空值、数字、数组或缺少类型的对象也会使检查以非零状态退出，并显示固定提示 `Invalid preamble content block`。文本块还必须提供字符串 `text`，否则提示 `Invalid preamble text content`。合法文本按顺序拼接，可以和图像等其他类型混排。三套启动配置的回归覆盖了这些输入，也核对了错误输出不会包含原始内容。非法数组文本样本另通过临时测试副本的 PID 和退出记录确认代理在 EOF 后正常退出。[测试](../scripts/affinity-mcp-proxy.test.mjs)、[MCP TextContent 定义](https://modelcontextprotocol.io/specification/2025-11-25/schema)。
 
 这些测试和夹具不能证明真实的 Affinity SDK 功能，也不等于真实市场安装或宿主加载验收；它们没有穷尽备用列表、30 秒 SSE 建连可能遇到的所有网络故障、权限配置或全部协议坏输入。SDK 证据由[构建记录](sdk/README.md)承担，新场景见[验证指南](sdk/verification.md)；不要把模拟服务通过写成“已适配全部功能”。
 

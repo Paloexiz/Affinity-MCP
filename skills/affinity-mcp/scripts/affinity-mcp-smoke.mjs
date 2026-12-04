@@ -69,7 +69,7 @@ function matchesProxyLayout(proxyPath, pluginRoot, layout) {
 
 export async function checkInstalledConnection(root, configuration, timeoutMs = 60000) {
   assert.ok(typeof root === "string" && fullyQualified(root), "--plugin-root must be an absolute directory");
-  assert.ok(["codex", "shared"].includes(configuration), "--config must be codex or shared");
+  assert.ok(["codex", "shared", "antigravity"].includes(configuration), "--config must be codex, shared, or antigravity");
   assert.ok(Number.isInteger(timeoutMs) && timeoutMs > 0, "Invalid check timeout");
   const pluginRoot = resolveDirectory(root, "plugin root");
   const readJson = file => {
@@ -79,23 +79,59 @@ export async function checkInstalledConnection(root, configuration, timeoutMs = 
     assert.ok(value !== null && typeof value === "object" && !Array.isArray(value), "Expected a JSON object in " + file);
     return value;
   };
-  const manifest = readJson(configuration === "codex" ? ".codex-plugin/plugin.json" : ".claude-plugin/plugin.json");
-  const launch = (configuration === "codex" ? manifest : readJson(".mcp.json")).mcpServers?.["affinity-by-canva"];
+  const manifest = readJson(
+    configuration === "codex"
+      ? ".codex-plugin/plugin.json"
+      : configuration === "shared"
+        ? ".claude-plugin/plugin.json"
+        : ".antigravity-plugin/plugin.json",
+  );
+  const launch = (
+    configuration === "codex"
+      ? manifest
+      : readJson(configuration === "shared" ? ".mcp.json" : "mcp_config.json")
+  ).mcpServers?.["affinity-by-canva"];
   assert.ok(manifest.name === "affinity-mcp" && typeof manifest.version === "string", "Unsupported plugin manifest");
-  assert.ok(launch && launch.enabled !== false && (!launch.type || launch.type === "stdio"), "Unsupported or disabled MCP config");
+  if (manifest.disabled !== undefined) {
+    assert.ok(typeof manifest.disabled === "boolean", "Invalid plugin manifest disabled flag");
+    assert.ok(!manifest.disabled, "Plugin manifest is disabled");
+  }
+  assert.ok(launch && typeof launch === "object" && !Array.isArray(launch), "Unsupported or disabled MCP config");
+  if (launch.disabled !== undefined) {
+    assert.ok(typeof launch.disabled === "boolean", "Invalid MCP server disabled flag");
+    assert.ok(!launch.disabled, "MCP server config is disabled");
+  }
+  assert.ok(launch.url === undefined && launch.serverUrl === undefined, "Remote MCP server URLs are not supported");
+  assert.ok((launch.enabled === undefined || launch.enabled === true) && (launch.type === undefined || launch.type === "stdio"), "Unsupported or disabled MCP config");
   assert.ok(typeof launch.command === "string" && Array.isArray(launch.args) && launch.args.length === 1, "Unsupported launcher shape");
   assert.ok(launch.env && typeof launch.env === "object" && !Array.isArray(launch.env), "Invalid launcher environment");
-  const expand = value => {
-    assert.equal(typeof value, "string", "Launcher values must be strings");
-    const variable = "$" + "{CLAUDE_PLUGIN_ROOT}";
-    const shared = configuration === "shared";
-    assert.ok(!/\$\{[^}]*\}/.test(shared ? value.replaceAll(variable, "") : value), "Unknown launcher variable");
-    return shared ? value.replaceAll(variable, () => pluginRoot) : value;
+  const rootVariable = configuration === "shared"
+    ? "$" + "{CLAUDE_PLUGIN_ROOT}"
+    : configuration === "antigravity"
+      ? "$" + "{PLUGIN_ROOT}"
+      : null;
+  const expand = (value, { allowRootVariable = true } = {}) => {
+    assert.ok(typeof value === "string", "Launcher values must be strings");
+    if (configuration === "antigravity" && !allowRootVariable && value.includes(rootVariable)) {
+      throw new Error("Antigravity does not expand " + rootVariable + " in command");
+    }
+    const activeVariable = allowRootVariable ? rootVariable : null;
+    assert.ok(!/\$\{[^}]*\}/.test(activeVariable ? value.replaceAll(activeVariable, "") : value), "Unknown launcher variable");
+    return activeVariable ? value.replaceAll(activeVariable, () => pluginRoot) : value;
   };
-  const command = expand(launch.command);
+  const command = expand(launch.command, { allowRootVariable: configuration !== "antigravity" });
   assert.ok(["node", "node.exe"].includes(basename(command).toLowerCase()) &&
     (fullyQualified(command) || command === "node" || command === "node.exe"), "Only a Node launcher is supported");
-  const args = launch.args.map(expand);
+  const rawArg = launch.args[0];
+  assert.ok(typeof rawArg === "string", "Launcher values must be strings");
+  if (rootVariable && rawArg.includes(rootVariable)) {
+    const rest = rawArg.startsWith(`${rootVariable}/`) || rawArg.startsWith(`${rootVariable}\\`)
+      ? rawArg.slice(rootVariable.length + 1)
+      : null;
+    assert.ok(rest !== null && !rest.includes(rootVariable), "Unsupported proxy path");
+  }
+  assert.ok(!rawArg.split(/[\\/]/).includes(".."), "Unsupported proxy path");
+  const args = [expand(rawArg)];
   let cwd;
   if (configuration === "codex") {
     if (launch.cwd != null) {
@@ -106,15 +142,24 @@ export async function checkInstalledConnection(root, configuration, timeoutMs = 
       assert.ok(sameFile(cwd, pluginRoot), "Only the plugin root cwd is supported");
     }
     assert.ok(cwd || fullyQualified(args[0]), "Relative proxy path requires a Codex plugin root cwd");
-  } else {
+  } else if (configuration === "shared") {
     assert.ok(launch.cwd === undefined || launch.cwd === ".", "Unsupported shared launcher cwd");
     assert.ok(fullyQualified(args[0]), "Shared proxy path must be absolute after variable expansion");
+  } else {
+    if (launch.cwd !== undefined) {
+      const configured = expand(launch.cwd);
+      assert.ok(fullyQualified(configured), "Antigravity launcher cwd must be an absolute path pointing to the plugin root");
+      cwd = resolveDirectory(configured, "launcher cwd");
+      assert.ok(sameFile(cwd, pluginRoot), "Only the plugin root cwd is supported");
+    }
+    assert.ok((!parse(args[0]).root || fullyQualified(args[0])) && (cwd || fullyQualified(args[0])),
+      "Antigravity proxy path must be absolute after variable expansion");
   }
   const proxyPath = resolve(cwd ?? process.cwd(), args[0]);
-  assert.ok([
-    "skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs",
-    "scripts/affinity-mcp-proxy.mjs",
-  ].some(layout => matchesProxyLayout(proxyPath, pluginRoot, layout)), "Unsupported proxy path");
+  const layouts = configuration === "antigravity"
+    ? ["skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs"]
+    : ["skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs", "scripts/affinity-mcp-proxy.mjs"];
+  assert.ok(layouts.some(layout => matchesProxyLayout(proxyPath, pluginRoot, layout)), "Unsupported proxy path");
   const env = { ...process.env };
   for (const [key, value] of Object.entries(launch.env)) {
     if (process.platform === "win32") {
@@ -141,6 +186,7 @@ export async function checkInstalledConnection(root, configuration, timeoutMs = 
   }
 
   let stage = "launch", failure, fatalError, cleanupError, closing = false, stderr = "";
+  let remainingDiagnosticBytes = 1024 * 1024;
   let buffer = Buffer.alloc(0), remainingBytes = 8 * 1024 * 1024, id = 0;
   const pending = new Map();
   const child = spawn(command, args, { cwd, env, shell: false, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
@@ -159,8 +205,12 @@ export async function checkInstalledConnection(root, configuration, timeoutMs = 
     resolveClose({ code, signal });
   }));
   child.stderr.on("data", chunk => {
-    stderr += chunk.toString();
-    if (stderr.length > 1024 * 1024) fail(new Error("Proxy diagnostics exceeded the check limit"));
+    if (remainingDiagnosticBytes < 0) return;
+    const accepted = chunk.subarray(0, remainingDiagnosticBytes);
+    // Only the ASCII fallback marker is inspected. Preserve its bytes across chunk boundaries.
+    stderr += accepted.toString("latin1");
+    remainingDiagnosticBytes -= chunk.length;
+    if (remainingDiagnosticBytes < 0) fail(new Error("Proxy diagnostics exceeded the check limit"));
   });
   child.stdout.on("data", chunk => {
     if (fatalError) return;

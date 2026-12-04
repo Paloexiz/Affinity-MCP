@@ -1,3 +1,4 @@
+import { Lexer, Tokenizer } from "./vendor/marked/marked.mjs";
 import { readFileSync, lstatSync, readdirSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { posix, resolve, join } from "node:path";
@@ -11,11 +12,12 @@ function git(root, args) {
     return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes).trimEnd();
   } catch { fail("Cannot verify Git objects locally. No implicit fetch was attempted."); }
 }
-function visible(text, keepCode = true) {
+function visible(text, { heading = false } = {}) {
   text = text.replace(/\r\n/g, "\n");
   let fence, comment = false;
   return text.split("\n").map(line => {
-    const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line); const marker = match?.[1];
+    const match = heading ? null : /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    const marker = match?.[1];
     if (fence) {
       if (marker && marker[0] === fence[0] && marker.length >= fence.length && /^[ \t]*$/.test(match[2])) fence = undefined;
       return "";
@@ -36,9 +38,11 @@ function visible(text, keepCode = true) {
         else {
           // shortcut: only same-line code spans; use fenced examples until a fuller parser is needed.
           const close = [...line.slice(offset).matchAll(/`+/g)].find(run => run[0] === token[0]);
-          if (!close) fail("Unmatched or multiline inline code is unsupported; use fenced code.");
-          if (keepCode) output += token[0] + line.slice(offset, offset + close.index + close[0].length);
-          offset += close.index + close[0].length;
+          output += token[0];
+          if (close) {
+            output += line.slice(offset, offset + close.index + close[0].length);
+            offset += close.index + close[0].length;
+          } else if (!heading) fail("Unmatched or multiline inline code is unsupported; use fenced code.");
         }
       }
     }
@@ -46,46 +50,129 @@ function visible(text, keepCode = true) {
   }).join("\n");
 }
 
-function anchors(text) {
-  const ids = new Set(); const counts = new Map();
-  const body = visible(text);
-  for (const match of visible(text, false).matchAll(/<[a-z][^>]*\s(?:id|name)\s*=\s*["']([^"']+)["']/gi)) ids.add(match[1]);
-  for (const match of body.matchAll(/^#{1,6}\s+(.+?)\s*#*$/gm)) {
-    const slug = match[1].replace(/<[^>]*>/g, "").toLowerCase().replace(/[^\p{L}\p{M}\p{N}_\-\s]/gu, "").replace(/\s/g, "-");
-    const count = counts.get(slug) ?? 0; counts.set(slug, count + 1);
-    ids.add(slug + (count ? `-${count}` : ""));
-  }
-  return ids;
-}
-
-function links(text) {
-  const body = visible(text, false);
-  const definitions = new Map(); const found = [];
-  const label = value => value.trim().replace(/\s+/g, " ").toLowerCase();
-  for (const match of body.matchAll(/^\s{0,3}\[([^\]]+)\]:\s*(<[^>]+>|\S+)/gm)) definitions.set(label(match[1]), match[2].replace(/^<|>$/g, ""));
-  for (const match of body.matchAll(/\b(?:src|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)) found.push(match[1] ?? match[2] ?? match[3]);
-  for (const match of body.matchAll(/!?\[([^\]\n]*)\](\(|\[([^\]\n]*)\])/g)) {
-    if (match[2] !== "(") {
-      const key = label(match[3] || match[1]);
-      if (!definitions.has(key)) fail(`Unresolved link reference: ${key}.`);
-      found.push(definitions.get(key)); continue;
-    }
-    let i = match.index + match[0].length;
-    while (/\s/.test(body[i] ?? "") && i < body.length) i++;
-    const angle = body[i] === "<"; if (angle) i++;
-    const start = i; let depth = 0;
-    for (; i < body.length; i++) {
-      if (body[i] === "\\") { i++; continue; }
-      if (angle && body[i] === ">") break;
-      if (!angle) {
-        if (body[i] === "(") depth++;
-        if (body[i] === ")" && depth-- === 0) break;
-        if (/\s/.test(body[i])) break;
+class CheckedTokenizer extends Tokenizer {
+  reflink(src, definitions) {
+    const token = super.reflink(src, definitions);
+    if (token?.type === "text") {
+      const full = this.rules.inline.reflink.exec(src);
+      const short = full ?? this.rules.inline.nolink.exec(src);
+      if (full || short?.[0].endsWith("][]")) {
+        const label = (short[2] || short[1]).trim().replace(/\s+/g, " ").toLowerCase();
+        return { type: "missingReference", raw: token.raw, label };
       }
     }
-    found.push(body.slice(start, i).replace(/\\([()])/g, "$1"));
+    return token;
   }
-  return found;
+}
+
+function documentReferences(text, source) {
+  const links = [], anchors = new Set(), headingSuffixes = new Map();
+  function addHeading(token) {
+    // Use the source spelling for both styles. Marked's token.text strips whitespace used by existing fragment URLs.
+    const atx = /^ {0,3}#{1,6}(?=\s|$)/.exec(token.raw);
+    const source = atx ? token.raw.slice(atx[0].length) : token.raw.slice(0, token.raw.trimEnd().lastIndexOf("\n"));
+    const content = source.includes("<!--") ? visible(source, { heading: true }) : source;
+    if (!content.trim()) return;
+    const line = atx ? content : content.replaceAll("\n", " ");
+    const title = /^[^\S\r\n]*(.+?)[^\S\r\n]*#*$/m.exec(line)[1];
+    const slug = title.replace(/<[^>]*>/g, "").toLowerCase().replace(/[^\p{L}\p{M}\p{N}_\-\s]/gu, "").replace(/\s/g, "-");
+    let fragment = slug;
+    while (headingSuffixes.has(fragment)) {
+      const suffix = headingSuffixes.get(slug) + 1;
+      headingSuffixes.set(slug, suffix);
+      fragment = `${slug}-${suffix}`;
+    }
+    headingSuffixes.set(fragment, 0);
+    anchors.add(fragment);
+  }
+  function recordLink(name, value) {
+    if (/^(?:href|src|xlink:href)$/i.test(name)) links.push(value);
+  }
+  function recordAnchor(name, value) {
+    if (value && /^(?:id|name)$/i.test(name)) anchors.add(value);
+  }
+  function scanHtml(fragment, rawEnd, record) {
+    const tags = /<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|<\?[\s\S]*?(?:\?>|$)|<(\/?)([A-Za-z][^\s/<>"'\x00=]*)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/g;
+    for (;;) {
+      if (rawEnd) {
+        rawEnd.close.lastIndex = tags.lastIndex;
+        if (!rawEnd.close.test(fragment)) return rawEnd;
+        tags.lastIndex = rawEnd.close.lastIndex;
+        rawEnd = undefined;
+      }
+      const tag = tags.exec(fragment);
+      if (!tag) return;
+      if (tag[1] !== "") continue;
+      const attrs = /\s+([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+      for (const attr of tag[0].matchAll(attrs)) {
+        record(attr[1], attr[2] ?? attr[3] ?? attr[4] ?? "");
+      }
+      if (/^(?:script|style|textarea|title)$/i.test(tag[2])) {
+        rawEnd = { name: tag[2].toLowerCase(), close: new RegExp("</" + tag[2] + "\\s*>", "ig") };
+      }
+    }
+  }
+  // Source links follow Markdown block boundaries. A textarea can hide targets in later paragraphs of its container.
+  let textarea;
+  function visit(tokens, inlineState = {}, container = tokens) {
+    for (const token of tokens) {
+      if (token.type === "html") {
+        const linkEnd = scanHtml(token.raw, token.block ? undefined : inlineState.rawEnd, recordLink);
+        const anchorEnd = scanHtml(token.raw, textarea?.end ?? (token.block ? undefined : inlineState.anchorEnd), recordAnchor);
+        if (anchorEnd !== textarea?.end) {
+          textarea = anchorEnd?.name === "textarea" ? { end: anchorEnd, container } : undefined;
+        }
+        if (!token.block) {
+          inlineState.rawEnd = linkEnd;
+          inlineState.anchorEnd = textarea ? undefined : anchorEnd;
+        }
+        continue;
+      }
+      if (token.type === "image") {
+        if (!inlineState.rawEnd) links.push(token.href);
+        continue; // The description is rendered as plain alt text.
+      }
+      if (!inlineState.rawEnd) {
+        if (token.type === "missingReference") fail("Unresolved link reference: " + token.label + ".");
+        if (token.type === "link" && token.raw.startsWith("[")) links.push(token.href);
+        if ((token.type === "codespan" && token.raw.includes("\n")) ||
+          (token.type === "text" && !token.tokens && token.raw.includes("`"))) {
+          fail("Unmatched or multiline inline code is unsupported; use fenced code.");
+        }
+      }
+      if (token.type === "heading" && !textarea && !inlineState.anchorEnd) addHeading(token);
+      if (token.type === "list") {
+        for (const item of token.items) visit(item.tokens);
+      } else if (token.type === "table") {
+        for (const row of [token.header, ...token.rows]) for (const cell of row) visit(cell.tokens);
+      } else if (token.tokens) {
+        const inline = ["em", "strong", "del", "link"].includes(token.type);
+        visit(token.tokens, inline ? inlineState : undefined, token.type === "blockquote" ? token.tokens : container);
+      }
+    }
+    if (textarea?.container === tokens) textarea = undefined;
+  }
+  if (/\.html$/i.test(source)) {
+    scanHtml(text, undefined, (name, value) => {
+      recordLink(name, value);
+      recordAnchor(name, value);
+    });
+  } else {
+    // The opening YAML block in a Skill is host metadata. Its closing rule is not a Setext underline.
+    const markdown = posix.basename(source) === "SKILL.md"
+      ? text.replace(/^---[ \t]*\r?\n(?:[^\n]*\n)*?---[ \t]*(?:\r?\n|$)/, "")
+      : text;
+    visit(Lexer.lex(markdown, { gfm: true, tokenizer: new CheckedTokenizer() }));
+  }
+  return { links, anchors };
+}
+
+function documentReader(read) {
+  const documents = new Map();
+  return path => {
+    if (!documents.has(path)) documents.set(path, documentReferences(read(path), path));
+    return documents.get(path);
+  };
 }
 
 function target(source, url) {
@@ -134,15 +221,16 @@ export function checkLinks(root, { production = true, productionRoot } = {}) {
   const known = new Set(files);
   const available = path => path === "." || known.has(path) || files.some(file => file.startsWith(path.replace(/\/$/, "") + "/"));
   const read = path => readFileSync(join(root, path), "utf8");
+  const readDocument = documentReader(read);
   let checked = 0;
   const documents = files.filter(path => /\.(?:md|html)$/i.test(path));
   for (const source of documents) {
     safeFile(root, source);
-    const targets = links(read(source)).map(url => target(source, url)).filter(Boolean);
+    const targets = readDocument(source).links.map(url => target(source, url)).filter(Boolean);
     for (const { path, fragment } of targets) {
       safeFile(root, path);
       if (!available(path)) fail(`Local link is not trackable: ${source} -> ${path}.`);
-      if (fragment && /\.(?:md|html)$/i.test(path) && !anchors(read(path)).has(fragment)) fail(`Missing link anchor: ${source} -> ${path}#${fragment}.`);
+      if (fragment && /\.(?:md|html)$/i.test(path) && !readDocument(path).anchors.has(fragment)) fail(`Missing link anchor: ${source} -> ${path}#${fragment}.`);
       checked++;
     }
   }
@@ -153,18 +241,13 @@ export function checkLinks(root, { production = true, productionRoot } = {}) {
   checkProductionReferences(path => read(sources.get(path) ?? path), entries, { allowReadmeDevelopmentLink: true });
   const summary = { ok: true, documents: documents.length, links: checked, productionFiles: entries.length };
   if (productionRoot !== undefined) {
-    checkProductionTree(resolve(productionRoot), entries);
-    for (const { path, source } of entries.filter(entry => releaseFiles.has(entry.path))) {
-      if (!readFileSync(join(productionRoot, path)).equals(readFileSync(join(root, source)))) {
-        fail(`Production ${path} differs from ${source}.`);
-      }
-    }
+    checkProductionTree(resolve(productionRoot), entries, root);
     summary.productionTreeChecked = true;
   }
   return summary;
 }
 
-function checkProductionTree(root, entries) {
+export function checkProductionTree(root, entries, sourceRoot) {
   if (!lstatSync(root).isDirectory()) fail("Production root must be a directory, not a link.");
   const missing = new Set(entries.map(entry => entry.path));
   const directories = new Set();
@@ -181,6 +264,11 @@ function checkProductionTree(root, entries) {
   visit("");
   if (missing.size) fail(`Missing production files: ${[...missing].join(", ")}.`);
   checkProductionReferences(path => readFileSync(join(root, path), "utf8"), entries);
+  for (const { path, source } of entries.filter(entry => releaseFiles.has(entry.path))) {
+    if (!readFileSync(join(root, path)).equals(readFileSync(join(sourceRoot, source)))) {
+      fail(`Production ${path} differs from ${source}.`);
+    }
+  }
 }
 
 export function productionAllowlist(read, exists) {
@@ -202,14 +290,15 @@ export function productionAllowlist(read, exists) {
 }
 
 export function checkProductionReferences(read, entries, { allowReadmeDevelopmentLink = false } = {}) {
+  const readDocument = documentReader(read);
   const outputs = new Set(entries.map(entry => entry.path));
   const inPackage = path => path === "." || path === "./" || outputs.has(path) || [...outputs].some(file => file.startsWith(path.replace(/\/$/, "") + "/"));
   for (const { path: source, transform } of entries) {
-    const targets = /\.(?:md|html)$/i.test(source) ? links(read(source)).map(url => target(source, url)).filter(Boolean) : [];
+    const targets = /\.(?:md|html)$/i.test(source) ? readDocument(source).links.map(url => target(source, url)).filter(Boolean) : [];
     for (const { path, fragment } of targets) {
       if (allowReadmeDevelopmentLink && transform === "readme" && path === "docs/versioning.md") continue;
       if (!inPackage(path)) fail(`Production link requires a development file: ${source} -> ${path}.`);
-      if (fragment && /\.(?:md|html)$/i.test(path) && !anchors(read(path)).has(fragment)) fail(`Missing production link anchor: ${source} -> ${path}#${fragment}.`);
+      if (fragment && /\.(?:md|html)$/i.test(path) && !readDocument(path).anchors.has(fragment)) fail(`Missing production link anchor: ${source} -> ${path}#${fragment}.`);
     }
     if (/\.md$/.test(source)) {
       const text = read(source);
@@ -224,17 +313,108 @@ export function checkProductionReferences(read, entries, { allowReadmeDevelopmen
       }
     }
     if (/\.json$/.test(source)) {
-      const visit = (value, key = "") => {
-        if (Array.isArray(value)) { value.forEach(item => visit(item, key)); return; }
-        if (value && typeof value === "object") { Object.entries(value).forEach(([k, v]) => visit(v, k)); return; }
-        if (typeof value !== "string" || /^(?:https?:|mailto:)/.test(value)) return;
+      const dirKeys = new Set(["path", "source", "cwd", "skills"]);
+      const fileKeys = new Set(["logo", "logoDark", "composerIcon"]);
+      const hostConfig = source === ".mcp.json"
+        ? { variable: "${CLAUDE_PLUGIN_ROOT}", pathKeys: new Set(["args", "command", "cwd"]) }
+        : source === "mcp_config.json"
+          ? { variable: "${PLUGIN_ROOT}", pathKeys: new Set(["args", "cwd"]) }
+          : null;
+      const allowedHostVariable = (key, pathKeys) => {
+        if (!hostConfig || pathKeys[0] !== "mcpServers" || pathKeys.length < 3) return null;
+        if (pathKeys.length === 3 && hostConfig.pathKeys.has(key)) return hostConfig.variable;
+        if (pathKeys.length === 4 && pathKeys[2] === "env") return hostConfig.variable;
+        return null;
+      };
+      const stripAllowedHostVariable = (value, variable) => {
+        if (!variable) return value;
+        return value.replaceAll(variable, "");
+      };
+      const expandManifestPath = (key, value, pathKeys) => {
+        const variable = allowedHostVariable(key, pathKeys);
+        let expanded = value;
+        if (variable) {
+          if (expanded === variable) expanded = ".";
+          else if (expanded.startsWith(`${variable}/`)) expanded = expanded.slice(variable.length + 1);
+          else if (expanded.includes(variable)) fail(`Unsupported host variable path form in ${source} (${key}).`);
+          if (expanded.includes(variable)) fail(`Unsupported host variable path form in ${source} (${key}).`);
+        }
+        if (expanded.includes("\\") || expanded.split("/").includes("..")) {
+          fail(`Unsupported manifest path traversal in ${source} (${pathKeys.join(".") || key}).`);
+        }
+        return posix.normalize(expanded);
+      };
+      const visit = (value, key = "", pathKeys = []) => {
+        if (pathKeys[0] === "mcpServers" && pathKeys.length === 3 && (key === "url" || key === "serverUrl")) {
+          fail(`Remote MCP server URI is not packaged: ${source} (${pathKeys.join(".")}).`);
+        }
+        if (pathKeys[0] === "mcpServers" && pathKeys.length === 3 && key === "env" && (!value || typeof value !== "object" || Array.isArray(value))) {
+          fail(`Invalid MCP environment object in ${source} (${pathKeys.join(".")}).`);
+        }
+        const isEnvEntry = pathKeys.length === 4 && pathKeys[0] === "mcpServers" && pathKeys[2] === "env";
+        if (isEnvEntry && typeof value !== "string") {
+          fail(`Invalid MCP environment value in ${source} (${pathKeys.join(".")}).`);
+        }
+        if (Array.isArray(value)) { value.forEach(item => visit(item, key, pathKeys)); return; }
+        if (value && typeof value === "object") { Object.entries(value).forEach(([k, v]) => visit(v, k, [...pathKeys, k])); return; }
+        if (typeof value !== "string") return;
+        const variable = allowedHostVariable(key, pathKeys);
+        if (/\$\{[^}]*\}/.test(stripAllowedHostVariable(value, variable))) {
+          fail(`Unsupported host variable in ${source} (${pathKeys.join(".") || key}).`);
+        }
+        if (isEnvEntry) return;
+        const isLauncherPathKey = pathKeys[0] === "mcpServers" && pathKeys.length === 3 && ["args", "command", "cwd"].includes(key);
+        if (/^(?:https?:|mailto:)/i.test(value)) {
+          if (isLauncherPathKey) fail(`Remote launcher URI is not packaged: ${source} (${pathKeys.join(".")}).`);
+          if (fileKeys.has(key)) fail(`External asset URI is not packaged: ${source} (${pathKeys.join(".") || key}).`);
+          return;
+        }
         if (source === ".agents/plugins/marketplace.json" && key === "source" && value === "local") return;
-        if (["path", "source", "cwd", "skills", "logo", "logoDark", "composerIcon"].includes(key) || (["args", "command"].includes(key) && /[/.]/.test(value))) {
-          const path = posix.normalize(value.replace(/^\$\{CLAUDE_PLUGIN_ROOT\}\//, ""));
-          if (!inPackage(path)) fail(`Production manifest reference is not packaged: ${source} -> ${path}.`);
+        const isFileCommand = ["args", "command"].includes(key) && /[/.]|\$\{/.test(value);
+        if (dirKeys.has(key) || fileKeys.has(key) || isFileCommand) {
+          const path = expandManifestPath(key, value, pathKeys);
+          const ok = fileKeys.has(key) || isFileCommand ? outputs.has(path) : inPackage(path);
+          if (!ok) fail(`Production manifest reference is not packaged: ${source} -> ${path}.`);
         }
       };
-      visit(JSON.parse(read(source)));
+      const parsed = JSON.parse(read(source));
+      visit(parsed);
+      if (source === "mcp_config.json") {
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || !parsed.mcpServers || typeof parsed.mcpServers !== "object" || Array.isArray(parsed.mcpServers)) {
+          fail(`Invalid Antigravity MCP config in ${source}.`);
+        }
+        const serverEntries = Object.entries(parsed.mcpServers);
+        if (serverEntries.length === 0) {
+          fail(`Antigravity MCP config must declare at least one server in ${source}.`);
+        }
+        for (const [serverName, server] of serverEntries) {
+          if (!server || typeof server !== "object" || Array.isArray(server)) {
+            fail(`Invalid Antigravity MCP server config in ${source} (mcpServers.${serverName}).`);
+          }
+          if (typeof server.command !== "string" || !server.command.trim()) {
+            fail(`Antigravity launcher must specify a command: ${source} (mcpServers.${serverName}.command).`);
+          }
+          if (!Array.isArray(server.args) || server.args.length !== 1 || typeof server.args[0] !== "string") {
+            fail(`Antigravity launcher must specify one string script argument: ${source} (mcpServers.${serverName}.args).`);
+          }
+          const hasCwd = server.cwd !== undefined;
+          if (hasCwd) {
+            if (typeof server.cwd !== "string" || (server.cwd !== "${PLUGIN_ROOT}" && !server.cwd.startsWith("${PLUGIN_ROOT}/"))) {
+              fail(`Antigravity launcher cwd must locate the plugin root via \${PLUGIN_ROOT}: ${source} (mcpServers.${serverName}.cwd).`);
+            }
+            const expandedCwd = expandManifestPath("cwd", server.cwd, ["mcpServers", serverName, "cwd"]);
+            if (expandedCwd !== "." && expandedCwd !== "./") {
+              fail(`Antigravity launcher cwd must point to the plugin root: ${source} (mcpServers.${serverName}.cwd).`);
+            }
+          } else if (!server.args[0].startsWith("${PLUGIN_ROOT}/")) {
+            fail(`Antigravity launcher path requires \${PLUGIN_ROOT} when cwd is omitted: ${source} (mcpServers.${serverName}.args).`);
+          }
+          const expandedArg = expandManifestPath("args", server.args[0], ["mcpServers", serverName, "args"]);
+          if (!outputs.has(expandedArg)) {
+            fail(`Production manifest reference is not packaged: ${source} -> ${expandedArg}.`);
+          }
+        }
+      }
     }
   }
 }

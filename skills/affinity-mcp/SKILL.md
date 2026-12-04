@@ -1,6 +1,6 @@
 ---
 name: affinity-mcp
-description: Connect Codex, ZCode or Claude Code to Affinity by Canva over MCP. Use for Affinity scripting, editable layouts, print geometry, previews, SDK discovery and saved scripts.
+description: Connect Codex, ZCode, Claude Code or Antigravity to Affinity by Canva over MCP. Use for Affinity scripting, editable layouts, print geometry, previews, SDK discovery and saved scripts.
 ---
 
 # Affinity MCP

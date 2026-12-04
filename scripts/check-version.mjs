@@ -9,6 +9,12 @@ const fail = message => { throw new VersionCheckError(message); };
 const defaultRoot = fileURLToPath(new URL("../", import.meta.url));
 const proxyPath = "skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs";
 const legacyProxyPath = "scripts/affinity-mcp-proxy.mjs";
+const antigravityManifestPath = ".antigravity-plugin/plugin.json";
+const fixedManifestPaths = [
+  ".codex-plugin/plugin.json",
+  ".claude-plugin/plugin.json",
+  ".claude-plugin/marketplace.json",
+];
 
 // This repository deliberately accepts a smaller set than all legal SemVer.
 export function parseVersion(value, channel) {
@@ -67,21 +73,24 @@ function matchOne(text, pattern, label) {
   return matches[0][1];
 }
 
-export function packageDeclarations(read, selectedProxyPath = proxyPath) {
+export function packageDeclarations(read, selectedProxyPath = proxyPath, { requireAntigravity = true } = {}) {
   const codex = readJson(read, ".codex-plugin/plugin.json");
   const claude = readJson(read, ".claude-plugin/plugin.json");
   const market = readJson(read, ".claude-plugin/marketplace.json");
-  if (codex?.name !== "affinity-mcp" || claude?.name !== codex.name || market?.plugins?.length !== 1 || market.plugins[0]?.name !== codex.name) {
-    fail("Cannot identify the affinity-mcp package in all three manifests.");
+  const antigravity = requireAntigravity ? readJson(read, antigravityManifestPath) : null;
+  if (codex?.name !== "affinity-mcp" || claude?.name !== codex.name || market?.plugins?.length !== 1 || market.plugins[0]?.name !== codex.name || (requireAntigravity && antigravity?.name !== codex.name)) {
+    fail(`Cannot identify the affinity-mcp package in all ${requireAntigravity ? "four" : "three"} manifests.`);
   }
   const proxy = read(selectedProxyPath);
-  return [
+  const declarations = [
     ["Codex manifest", codex.version],
     ["Claude Code manifest", claude.version],
     ["marketplace entry", market.plugins[0].version],
+    ...(requireAntigravity ? [["Antigravity manifest", antigravity.version]] : []),
     ["proxy clientInfo", matchOne(proxy, /clientInfo:\s*\{[^{}]*?\bversion:\s*"([^"]+)"/g, "proxy clientInfo")],
     ["proxy serverInfo", matchOne(proxy, /serverInfo:\s*\{[^{}]*?\bversion:\s*"([^"]+)"/g, "proxy serverInfo")],
   ];
+  return declarations;
 }
 
 export function documentationDeclarations(read) {
@@ -101,16 +110,27 @@ function consistentVersion(declarations, channel) {
 }
 
 function git(root, args) {
-  try { return execFileSync("git", ["--no-lazy-fetch", ...args], { cwd: root, encoding: "utf8", stdio: "pipe" }).trimEnd(); }
+  try { return execFileSync("git", ["--no-replace-objects", "--no-lazy-fetch", ...args], { cwd: root, encoding: "utf8", stdio: "pipe" }).trimEnd(); }
   catch { fail("Cannot verify the requested Git baseline locally; confirm the commit and available objects. No fetch was attempted."); }
 }
 
 function baseline(root, ref, channel) {
   const commit = git(root, ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`]);
   if (!/^[0-9a-f]{40,64}$/.test(commit)) fail("Git baseline did not resolve to a commit.");
-  const paths = git(root, ["ls-tree", "-r", "--name-only", "-z", commit, "--", legacyProxyPath, proxyPath]).split("\0").filter(Boolean);
-  if (paths.length !== 1 || ![legacyProxyPath, proxyPath].includes(paths[0])) fail("Git baseline must contain exactly one supported proxy path.");
-  const declarations = packageDeclarations(path => git(root, ["show", `${commit}:${path}`]), paths[0]);
+  const entries = new Map();
+  for (const record of git(root, ["ls-tree", "-z", commit, "--", ...fixedManifestPaths, legacyProxyPath, proxyPath, antigravityManifestPath]).split("\0").filter(Boolean)) {
+    const match = /^([0-7]{6}) (\S+) [0-9a-f]{40,64}\t(.+)$/.exec(record);
+    if (!match) fail(`Unexpected Git baseline entry: ${record}`);
+    const [, mode, type, entryPath] = match;
+    if (type !== "blob" || (mode !== "100644" && mode !== "100755")) {
+      fail(`Invalid Git baseline entry: ${entryPath}.`);
+    }
+    entries.set(entryPath, true);
+  }
+  const paths = [legacyProxyPath, proxyPath].filter(entryPath => entries.has(entryPath));
+  if (paths.length !== 1) fail("Git baseline must contain exactly one supported proxy path.");
+  const requireAntigravity = entries.has(antigravityManifestPath);
+  const declarations = packageDeclarations(path => git(root, ["show", `${commit}:${path}`]), paths[0], { requireAntigravity });
   const version = declarations[0][1];
   return { commit, version: consistentVersion(declarations, channel ?? (typeof version === "string" && version.includes("-dev.") ? "development" : "stable")) };
 }

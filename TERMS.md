@@ -6,7 +6,7 @@ These terms apply to the Affinity MCP plugin and set out usage standards, the sc
 
 ## 1. Project nature and open-source license
 
-Affinity MCP is an open-source community plugin designed to connect AI clients to Affinity by Canva's local MCP service. It is not an official product of OpenAI, Z.ai, Anthropic, Canva, or Affinity, and carries no endorsement or warranty from those entities.
+Affinity MCP is an open-source community plugin designed to connect AI clients to Affinity by Canva's local MCP service. It is not an official product of OpenAI, Z.ai, Anthropic, Google, Canva, or Affinity, and carries no endorsement or warranty from those entities.
 
 The software and accompanying documentation are provided under the [MIT License](LICENSE). Upstream licensing and attribution are preserved in [LICENSE.upstream](LICENSE.upstream) and [NOTICE](NOTICE). **These terms do not replace or restrict the freedoms granted by the MIT License to use, copy, modify, merge, publish, distribute, and commercially exploit the software; in the event of any conflict, the MIT License controls all software licensing matters.** Third-party software, fonts, assets, and network services remain subject to their respective licenses or terms.
 

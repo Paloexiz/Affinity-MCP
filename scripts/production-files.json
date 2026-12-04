@@ -4,6 +4,8 @@
   { "path": ".claude-plugin/plugin.json", "source": ".claude-plugin/plugin.json", "transform": "copy" },
   { "path": ".claude-plugin/marketplace.json", "source": ".claude-plugin/marketplace.json", "transform": "copy" },
   { "path": ".mcp.json", "source": ".mcp.json", "transform": "copy" },
+  { "path": ".antigravity-plugin/plugin.json", "source": ".antigravity-plugin/plugin.json", "transform": "copy" },
+  { "path": "mcp_config.json", "source": "mcp_config.json", "transform": "copy" },
   { "path": "skills/affinity-mcp/SKILL.md", "source": "skills/affinity-mcp/SKILL.md", "transform": "copy" },
   { "path": "skills/affinity-mcp/references/sdk-verified.md", "source": "skills/affinity-mcp/references/sdk-verified.md", "transform": "copy" },
   { "path": "skills/affinity-mcp/references/text-and-typography.md", "source": "skills/affinity-mcp/references/text-and-typography.md", "transform": "copy" },

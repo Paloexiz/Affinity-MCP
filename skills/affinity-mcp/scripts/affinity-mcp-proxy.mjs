@@ -181,7 +181,7 @@ class AffinitySseClient {
   }
 
   async #connect() {
-    await this.close();
+    this.close();
     this.controller = new AbortController();
     const controller = this.controller;
     this.streamError = null;
@@ -204,11 +204,11 @@ class AffinitySseClient {
       throw failure("connect", `SSE HTTP ${res.status}`);
     }
     this.#readSse(res.body, controller);
-    await this.#waitForEndpoint();
+    await this.#waitForEndpoint(controller);
     const initialized = await this.request("initialize", {
       protocolVersion: AFFINITY_PROTOCOL_VERSION,
       capabilities: {},
-      clientInfo: { name: "affinity-mcp-proxy", version: "0.6.0-dev.2" },
+      clientInfo: { name: "affinity-mcp-proxy", version: "0.6.0-dev.3" },
     });
     if (this.streamError) throw this.streamError;
     if (typeof initialized.protocolVersion !== "string" || !isObject(initialized.capabilities) ||
@@ -226,7 +226,7 @@ class AffinitySseClient {
     this.connected = true;
   }
 
-  async close() {
+  close() {
     this.connected = false;
     this.endpointPath = null;
     if (this.controller) this.controller.abort();
@@ -354,9 +354,10 @@ class AffinitySseClient {
     controller.abort();
   }
 
-  async #waitForEndpoint() {
+  async #waitForEndpoint(controller) {
     for (let waitsLeft = 50; !this.endpointPath; waitsLeft--) {
       if (this.streamError) throw this.streamError;
+      if (controller.signal.aborted) throw failure("sse", "connection closed");
       if (waitsLeft === 0) throw failure("endpoint", "Timed out waiting for endpoint");
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
@@ -428,48 +429,80 @@ class AffinitySseClient {
 const affinity = new AffinitySseClient();
 // Client IDs are independent of the transport's upstream pending IDs.
 const waitingToolCalls = new Map();
-let inputBuffer = Buffer.alloc(0);
+const MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
+const MAX_HEADER_BYTES = 16 * 1024;
+let storage = Buffer.alloc(0), buffered = 0;
 let framedStdio;
+let bodyLength;
+
+function rejectOversizeInput(kind) {
+  process.exitCode = 1;
+  process.stdin.destroy();
+  console.error(`Affinity MCP stdio ${kind} exceeds the input limit`);
+  affinity.close();
+}
 
 process.stdin.on("data", (chunk) => {
-  inputBuffer = Buffer.concat([inputBuffer, chunk]);
-  for (;;) {
+  const size = buffered + chunk.length;
+  if (size > storage.length) {
+    const next = Buffer.allocUnsafe(Math.max(size, Math.min(2 * buffered, MAX_MESSAGE_BYTES)));
+    storage.copy(next, 0, 0, buffered);
+    storage = next;
+  }
+  chunk.copy(storage, buffered);
+  let inputBuffer = storage.subarray(0, size);
+  let searchFrom = buffered;
+  while (inputBuffer.length) {
     if (framedStdio === undefined) {
-      if (inputBuffer.length < 1) return;
       // Keep compatibility with clients that used this proxy's old framing.
       if (inputBuffer[0] === 67 || inputBuffer[0] === 99) {
-        const separator = inputBuffer.indexOf("\r\n\r\n");
-        const prefix = inputBuffer.subarray(0, separator < 0 ? inputBuffer.length : separator + 2).toString("utf8");
-        const lines = prefix.split("\n").slice(0, -1);
-        const isHeader = lines.every(line => /^[!#$%&'*+.^_`|~0-9A-Za-z-]+:[^\r\n]*\r$/.test(line));
-        if (isHeader && separator < 0) return;
+        const probe = inputBuffer.subarray(0, MAX_HEADER_BYTES);
+        const separator = probe.indexOf("\r\n\r\n");
+        const prefix = probe.subarray(0, separator < 0 ? probe.length : separator + 2).toString("utf8");
+        const lines = prefix.split("\n");
+        const tail = lines.pop();
+        const isHeader = (!tail || tail === "\r" || /^[!#$%&'*+.^_`|~0-9A-Za-z-]+(?::[^\r\n]*\r?)?$/.test(tail)) &&
+          lines.every(line => /^[!#$%&'*+.^_`|~0-9A-Za-z-]+:[^\r\n]*\r$/.test(line));
+        if (isHeader && separator < 0) {
+          if (inputBuffer.length > MAX_HEADER_BYTES) return rejectOversizeInput("header");
+          break;
+        }
         framedStdio = isHeader && lines.some(line => /^content-length:[ \t]*\d+[ \t]*\r$/i.test(line));
+        searchFrom = 0;
       } else framedStdio = false;
     }
     if (!framedStdio) {
-      const end = inputBuffer.indexOf("\n");
-      if (end < 0) return;
+      const end = inputBuffer.indexOf("\n", searchFrom);
+      if ((end < 0 ? inputBuffer.length : end) > MAX_MESSAGE_BYTES) return rejectOversizeInput("message");
+      if (end < 0) break;
       const rawMessage = inputBuffer.subarray(0, end).toString("utf8");
       inputBuffer = inputBuffer.subarray(end + 1);
+      searchFrom = 0;
       if (rawMessage.trim()) receive(rawMessage);
       continue;
     }
-    const separator = inputBuffer.indexOf("\r\n\r\n");
-    if (separator < 0) return;
-    const header = inputBuffer.slice(0, separator).toString("utf8");
-    const match = header.match(/(?:^|\r\n)content-length:[ \t]*(\d+)[ \t]*(?:\r\n|$)/i);
-    if (!match) {
-      inputBuffer = inputBuffer.slice(separator + 4);
-      continue;
+    if (bodyLength === undefined) {
+      const separator = inputBuffer.subarray(0, MAX_HEADER_BYTES).indexOf("\r\n\r\n");
+      if (separator < 0) {
+        if (inputBuffer.length > MAX_HEADER_BYTES) return rejectOversizeInput("header");
+        break;
+      }
+      const header = inputBuffer.subarray(0, separator).toString("utf8");
+      inputBuffer = inputBuffer.subarray(separator + 4);
+      const match = header.match(/(?:^|\r\n)content-length:[ \t]*(\d+)[ \t]*(?:\r\n|$)/i);
+      if (!match) continue;
+      bodyLength = Number(match[1]);
+      if (bodyLength > MAX_MESSAGE_BYTES) return rejectOversizeInput("message");
     }
-    const length = Number(match[1]);
-    const start = separator + 4;
-    const end = start + length;
-    if (inputBuffer.length < end) return;
-    const rawMessage = inputBuffer.slice(start, end).toString("utf8");
-    inputBuffer = inputBuffer.slice(end);
+    if (inputBuffer.length < bodyLength) break;
+    const rawMessage = inputBuffer.subarray(0, bodyLength).toString("utf8");
+    inputBuffer = inputBuffer.subarray(bodyLength);
+    bodyLength = undefined;
     receive(rawMessage);
   }
+  buffered = inputBuffer.length;
+  if (!buffered) storage = Buffer.alloc(0);
+  else if (inputBuffer.byteOffset !== storage.byteOffset) inputBuffer.copy(storage, 0);
 });
 
 function receive(rawMessage) {
@@ -503,7 +536,7 @@ function receive(rawMessage) {
 
 process.stdin.on("end", async () => {
   await affinity.close();
-  process.exit(0);
+  if (!process.exitCode) process.exit(0);
 });
 
 process.on("SIGINT", async () => {
@@ -547,7 +580,7 @@ async function handleMessage(message) {
         sendResult(message.id, {
           protocolVersion: CLIENT_PROTOCOL_VERSION,
           capabilities: { tools: {} },
-          serverInfo: { name: "affinity-mcp", version: "0.6.0-dev.2" },
+          serverInfo: { name: "affinity-mcp", version: "0.6.0-dev.3" },
           instructions:
             "Use Affinity by Canva through its local MCP server. Read read_sdk_documentation_topic with filename 'preamble' before writing or executing scripts.",
         });

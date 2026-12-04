@@ -2,6 +2,24 @@
 
 English | [简体中文](CHANGELOG.zh-cn.md)
 
+## Unreleased
+
+### 0.6.0-dev.3
+
+#### Added
+
+- Added native Google Antigravity plugin support as **Community Tools for Affinity by Canva** via `.antigravity-plugin/plugin.json` and `mcp_config.json` (with `timeoutSeconds: 30` covering both initial connection/tool discovery and each tool call), making the bundled Skill and references discoverable in Google Antigravity, and added `--config antigravity` to the connection smoke test (`affinity-mcp-smoke.mjs`).
+
+#### Changed
+
+- Shortened the Codex plugin subtitle and darkened its green accent for better contrast on white.
+- Tightened the connection smoke test (`affinity-mcp-smoke.mjs`) to reject disabled plugin or server configs (`disabled: true` and non-boolean values), local launchers mixed with remote `url`/`serverUrl` fields, and invalid launcher `type` or `enabled` values (no longer treating `""`, `null`, `false`, or `0` `type` values as omitted).
+
+#### Fixed
+
+- Oversized client input could cause the proxy to buffer data without a limit. It now rejects newline JSON messages over 16 MiB (excluding LF), and legacy `Content-Length` bodies over 16 MiB or headers over 16 KiB (including CRLFCRLF), with a fixed stderr diagnostic and a nonzero exit. Limits apply per message and do not restrict returned Affinity previews.
+- Excessive proxy stderr could cause the connection smoke test to retain unbounded output. It now fails beyond 1 MiB of raw stderr and drains the rest without retaining it; the existing 8 MiB stdout limit and fallback diagnostic priority within the stderr limit remain unchanged.
+
 ## 2026-12-03
 
 ### 0.6.0-dev.2

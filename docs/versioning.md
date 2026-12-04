@@ -36,7 +36,7 @@
 
 | 用途 | 允许保留的文件 |
 | --- | --- |
-| Plugin 与市场入口 | `.agents/plugins/marketplace.json`、`.codex-plugin/plugin.json`、`.claude-plugin/plugin.json`、`.claude-plugin/marketplace.json`、`.mcp.json` |
+| Plugin 与市场入口 | `.agents/plugins/marketplace.json`、`.codex-plugin/plugin.json`、`.claude-plugin/plugin.json`、`.claude-plugin/marketplace.json`、`.mcp.json`、`.antigravity-plugin/plugin.json`、`mcp_config.json` |
 | Agent 使用入口与 references | `skills/affinity-mcp/SKILL.md`；`skills/affinity-mcp/references/` 下的 `text-and-typography.md`、`sdk-verified.md`、`scripting-pitfalls.md`、`page-geometry.md`、`inspection-preview.md` |
 | 随包运行工具 | `skills/affinity-mcp/scripts/` 下的 `affinity-mcp-proxy.mjs`、`affinity-mcp-smoke.mjs`、`inspection-preview.mjs` |
 | 用户说明与版本摘要 | 根目录的 `README.md`、`README.zh-cn.md`、`CHANGELOG.md`、`CHANGELOG.zh-cn.md`、`PRIVACY.md`、`PRIVACY.zh-cn.md`、`TERMS.md`、`TERMS.zh-cn.md` |
@@ -114,12 +114,12 @@ node scripts/check-links.mjs --root . --production-root "<exported-production-di
 
 ## 必须同步的位置
 
-- [Codex 清单](../.codex-plugin/plugin.json)、[Claude Code/ZCode 清单](../.claude-plugin/plugin.json)和[共用市场条目](../.claude-plugin/marketplace.json)必须使用同一个完整版本。
+- [Codex 清单](../.codex-plugin/plugin.json)、[Claude Code/ZCode 清单](../.claude-plugin/plugin.json)、[共用市场条目](../.claude-plugin/marketplace.json)和 [Antigravity 清单](../.antigravity-plugin/plugin.json)必须使用同一个完整版本。
 - [代理](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)里的 `clientInfo.version` 和 `serverInfo.version` 必须是同一个版本；MCP 协议日期不跟着变。
 - [文档入口](README.md)、[架构说明](architecture.md)、[SDK 版本身份表](sdk/README.md#version-identity)和两份 CHANGELOG 的现行版本标题要一起更新。待交付候选放在英文 `Unreleased` / 中文“未发布”分组，已交付版本放在实际日期分组。根目录中英文 README 的渠道和安装说明也要一致；它们不重复写当前版本号。
 - 历史 SDK 观察、真实安装身份和已发布日志保持原值和原有证据边界。明确授权的源码重编号只更新对应的源码身份和链接，并标明这是映射，不能冒充当时实际加载的版本，也不做全仓字符串替换。
 
-Codex 的提交检查要求版本字符串非空、是语义化版本、最长 64 个字符，见[官方清单错误说明](https://developers.openai.com/plugins/deploy/submission-errors#plugin-manifest-errors)。Claude Code 的显式版本参与缓存更新，插件清单里的版本优先于市场条目；ZCode 用市场条目的版本判断是否更新，用插件清单读取已安装版本。所以本仓库保留这三处并校验一致，不能只更新其中一处。参考：[Claude Code 版本字段](https://code.claude.com/docs/en/plugins/manifest-reference#version)、[Claude Code 更新说明](https://code.claude.com/docs/en/plugins/host-marketplace#release-a-new-version)、[ZCode 插件管理](https://zcode.z.ai/en/docs/plugin#manage-plugins)。
+Codex 的提交检查要求版本字符串非空、是语义化版本、最长 64 个字符，见[官方清单错误说明](https://developers.openai.com/plugins/deploy/submission-errors#plugin-manifest-errors)。Claude Code 的显式版本参与缓存更新，插件清单里的版本优先于市场条目；ZCode 用市场条目的版本判断是否更新，用插件清单读取已安装版本；Antigravity 清单遵循[官方清单 schema](https://antigravity.google/schemas/v1/plugin.json)。所以本仓库保留这四处并校验一致，不能只更新其中一处。参考：[Claude Code 版本字段](https://code.claude.com/docs/en/plugins/manifest-reference#version)、[Claude Code 更新说明](https://code.claude.com/docs/en/plugins/host-marketplace#release-a-new-version)、[ZCode 插件管理](https://zcode.z.ai/en/docs/plugin#manage-plugins)、[Antigravity 插件构建](https://antigravity.google/docs/build-plugins)。
 
 这些官方字段约定和静态检查都不能代替已安装副本的验收。开发来源的选择、降级到正式渠道、缓存替换、宿主实际加载以及真实 Affinity SDK 行为，都要按具体任务另行核对。同名插件也不能只靠版本后缀就保证渠道隔离或自动切换。
 
@@ -138,7 +138,7 @@ node --test scripts/check-version.test.mjs
 node scripts/check-version.mjs --channel development --from <previous-software-delivery-commit> --stable <confirmed-production-commit>
 ```
 
-`--from` 填上一改变软件的交付提交，跳过中间版本号未变的纯维护提交：开发周期内填上一批 `dev.N`，正式发布后 `develop` 保留稳定版本并首次开启下一轮 `dev.1` 时填该正式转正提交（检查器也支持上一轮 `dev.N` 或旧的稳定开发快照）；`--stable` 始终对应已确认的 `main` 正式快照，不要把旧开发版本误当成生产基准。基准会解析成本地 commit，然后读取三份清单和两个代理声明并核对一致。历史基准里只认两种已知的代理布局：`scripts/affinity-mcp-proxy.mjs` 和 `skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs`，并且必须恰好有一个入口。零个或两个入口、缺对象、缺必要文件、声明不一致，都会直接失败；读取失败后不会再去试另一个入口。当前文件系统仍要求新布局。脚本不会自动 fetch，也不修改 Git 状态，更无法证明指定基准就是远端最新版本；需要先做相应的只读核验，并保留输出里的完整 SHA。
+`--from` 填上一改变软件的交付提交，跳过中间版本号未变的纯维护提交：开发周期内填上一批 `dev.N`，正式发布后 `develop` 保留稳定版本并首次开启下一轮 `dev.1` 时填该正式转正提交（检查器也支持上一轮 `dev.N` 或旧的稳定开发快照）；`--stable` 始终对应已确认的 `main` 正式快照，不要把旧开发版本误当成生产基准。基准会解析成本地 commit，先以 `--no-lazy-fetch` 检查提交树里是否包含 `.antigravity-plugin/plugin.json`：当前工作树必须完整校验四份清单和两处代理声明；历史基准的提交树若原本不含 Antigravity 清单，则按旧版三份清单和两处代理声明校验，若提交树存在该路径但缺少 blob、JSON 损坏或版本不一致则直接失败。历史基准里只认两种已知的代理布局：`scripts/affinity-mcp-proxy.mjs` 和 `skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs`，并且必须恰好有一个入口。零个或两个入口、缺对象、缺必要文件、声明不一致，都会直接失败；读取失败后不会再去试另一个入口。当前文件系统仍要求新布局。脚本不会自动 fetch，也不修改 Git 状态，更无法证明指定基准就是远端最新版本；需要先做相应的只读核验，并保留输出里的完整 SHA。
 
 所有针对基准的 Git 命令都显式带 `--no-lazy-fetch`，禁止部分克隆（partial clone）为缺失对象自动访问 promisor 远端或补写本地对象。缺对象时返回固定的失败信息；旧版 Git 不支持这个选项时同样失败，不会降级成“允许取对象”，也不会自动升级 Git。该选项从 [Git 2.45](https://raw.githubusercontent.com/git/git/v2.45.0/Documentation/RelNotes/2.45.0.txt) 引入，行为见[官方 Git 选项](https://git-scm.com/docs/git#Documentation/git.txt---no-lazy-fetch)。没有基准的静态模式仍然不调用 Git。
 
@@ -149,7 +149,7 @@ node scripts/check-version.mjs --channel stable
 node scripts/check-version.mjs --channel stable --from <confirmed-production-commit>
 ```
 
-同步 `main` 时，从开发 checkout 用检查器显式指定 `--root <production-tree>`，参数为 `--channel stable --from <previous-production-commit>`；被检查的 Git 仓库必须包含基准对象。正式候选要求三份清单和两个代理声明一致，并且有与稳定版本匹配、日期有效的本版 CHANGELOG 条目。开发树转正时还要核对现行文档身份；生产树可以不含 `docs/`，但只要存在这个目录，身份声明就必须完整且一致。当前开发版本的未发布标题要移除；没有待交付内容时，连“未发布”分组一起省略。为了只读核验已发布的旧树，检查器仍接受历史空分组、旧式 `[Unreleased]` 和“版本 + 日期”合并标题；新日志统一用日期分组。检查器只验证元数据，不查询也不确认真实发布日期、远端发布状态或目标可见性。
+同步 `main` 时，从开发 checkout 用检查器显式指定 `--root <production-tree>`，参数为 `--channel stable --from <previous-production-commit>`；被检查的 Git 仓库必须包含基准对象。正式候选要求四份清单和两个代理声明一致，并且有与稳定版本匹配、日期有效的本版 CHANGELOG 条目。开发树转正时还要核对现行文档身份；生产树可以不含 `docs/`，但只要存在这个目录，身份声明就必须完整且一致。当前开发版本的未发布标题要移除；没有待交付内容时，连“未发布”分组一起省略。为了只读核验已发布的旧树，检查器仍接受历史空分组、旧式 `[Unreleased]` 和“版本 + 日期”合并标题；新日志统一用日期分组。检查器只验证元数据，不查询也不确认真实发布日期、远端发布状态或目标可见性。
 
 
 静态版本检查核对日志的版本、日期及双语结构。开发仓库每批交付前还须运行以下命令，检查本地文档链接、安装引用、生产文件范围及双语日志正文。
@@ -176,7 +176,7 @@ node scripts/check-links.mjs
    node scripts/check-version.mjs --channel stable
    ```
 
-2. **核对版本与 CHANGELOG 未被改动**：确认本批改动未影响软件分发、安装或运行行为，且未修改三处清单、代理两处版本声明、现行文档版本声明和双语 CHANGELOG 条目。
+2. **核对版本与 CHANGELOG 未被改动**：确认本批改动未影响软件分发、安装或运行行为，且未修改四处清单、代理两处版本声明、现行文档版本声明和双语 CHANGELOG 条目。
 3. **运行适用的仓库检查与回归**：运行上方的 `node scripts/check-links.mjs`；涉及 `docs/` 时完成隐私与引用复核（可运行 `node scripts/docs-hooks.mjs check`）；改动维护脚本、hooks 或检查器本身时，运行对应的测试套件（例如改动版本检查器时运行 `node --test scripts/check-version.test.mjs`）。
 
 
@@ -276,7 +276,7 @@ git --no-lazy-fetch diff --no-ext-diff --no-textconv --exit-code "SOURCE_COMMIT:
 下面的准备和冻结流程，以及 UTC 日期口径，都是本仓库自己的约定，不是 SemVer 或 Keep a Changelog 唯一规定的发布流程。只把流程写下来，或者只更新开发候选，都不构成正式交付授权：
 
 1. 先明确这次授权要交付的正式目标和成功判据，例如用户可安装的远端 `main` 引用及对应制品。GitHub Release 算不算目标，由这次授权决定，不是默认前提。交付报告要记录目标引用、提交、制品身份和首次正式交付事件；不能只凭版本号、日志日期或检查成功就宣布发布。
-2. **先在 `develop` 上转正。** 去掉候选版本的 `-dev.N` 后缀，同步三份清单、代理里的两处声明和现行文档；选定计划首次交付的 UTC 日期，把当前未发布内容和已交付开发批次的累计产品变化整理成两份 CHANGELOG 中该日期下的正式版本条目，历史条目保留。删掉已经转成正式版的未发布开发标题、空的 `Unreleased`／“未发布”分组，以及只对草稿成立的临时状态说明。候选状态写进交付报告；稳定制品里不要写“尚未发布”这类以后会失真的标记。
+2. **先在 `develop` 上转正。** 去掉候选版本的 `-dev.N` 后缀，同步四份清单、代理里的两处声明和现行文档；选定计划首次交付的 UTC 日期，把当前未发布内容和已交付开发批次的累计产品变化整理成两份 CHANGELOG 中该日期下的正式版本条目，历史条目保留。删掉已经转成正式版的未发布开发标题、空的 `Unreleased`／“未发布”分组，以及只对草稿成立的临时状态说明。候选状态写进交付报告；稳定制品里不要写“尚未发布”这类以后会失真的标记。
 3. **验证转正后的确切文件内容。** 在 `develop` 的候选工作树里完成[正式格式的静态与增量检查](#两类检查)、适用测试和独立审查，并[生成和检查双语正式日志](#changelog-release-files)。审查本批改写的全部 CHANGELOG 条目和 Release 说明，逐条对照对应版本的实际差异，确认具体的用户影响、版本归属和双语语义；删掉没有用户影响的维护叙述，必要时用上面的无变更标记。正式摘要以上一个正式版本为基准，不能把旧功能再列成新增。结构检查通过不代表内容合格。之后按授权组织提交，版本号及所有现行版本声明统一放在本批最后一个 commit 里。后续如果内容有变化，要重新完成受影响的检查和复核。**先提交并推送 `develop`**，回读远端的确切 SHA、版本和交付日期；这一步完成后才能同步 `main`。
 4. **从已推送的 `develop` 提交同步 `main`。** 使用上一步确认的确切 SHA，按 [main 分支保留范围](#production-content)逐文件提取安装内容，并按[正式日志映射与比对](#changelog-release-files)同步该提交的两份正式副本；清掉候选里残留的开发资料，不要递归复制整个资源目录。只保留生产 README 里有效的文档链接，去掉依赖开发测试目录的说明，并保留生产忽略规则。不要在 `main` 上首次转正，也不要再改版本号或 CHANGELOG，更不能只合并历史关系。核对完整生产文件集合、引用、版本、测试和审查结果后，提交并推送 `main`，再回读远端 SHA 和文件内容。
 5. **首次正式交付必须发生在准备好的 UTC 日期。** `main` 已提供本版、正式 tag 已存在、公开 Release 已提供本版，这三者任一成立，就冻结版本、内容和日期。仅把 `develop` 转正推送或创建草稿 Release，都不单独算正式交付。转正推送之后、首次正式交付之前，进入候选冻结窗口：只允许下面说的日期修订或明确撤回，普通功能、配置和文档批次都要暂缓。结果不明时先停下来做只读核验；不能因为命令失败就认定尚未交付。已交付版本跨日后补齐剩余步骤时，仍使用原来的内容和日期。

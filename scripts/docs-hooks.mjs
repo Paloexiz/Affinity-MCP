@@ -77,7 +77,7 @@ export function snapshot(root) {
 
 // ponytail: regex detects identifiers only; semantic privacy review remains an Agent responsibility.
 const PRIVACY_RULES = [
-  ['absolute-machine-path', /(?:\b[A-Za-z]:[\\/]|\/(?:Users|home)\/|~[\\/]\.(?:codex|zcode|claude)[\\/])/],
+  ['absolute-machine-path', /(?:\b[A-Za-z]:[\\/]|\/(?:Users|home)\/|~[\\/]\.(?:codex|zcode|claude|gemini)[\\/])/],
   ['session-identifier', /\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b|\b(?:sess_|part_|rollout-\d{4}|call_[A-Za-z0-9]{12})/i],
   ['private-key', /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----|\bAKIA[0-9A-Z]{16}\b|\bsk-[a-zA-Z0-9_-]{24,}\b/],
   ['email', /\b[A-Z0-9._%+-]+@(?!example\.(?:com|org|net)\b|[^\s@]+\.invalid\b)[A-Z0-9.-]+\.[A-Z]{2,}\b/i],

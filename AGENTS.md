@@ -16,7 +16,7 @@
 
 交付会改变软件的批次前，按[版本规则](docs/versioning.md)把版本递增到 `MAJOR.MINOR.PATCH-dev.N`，不用等用户提醒。只改文档、README、Tracker、开发流程、CI、开发专用 hooks、测试或开发工具且软件未变时，不递增版本或 `dev.N`，不修改清单、代理和现行文档的版本声明，也不为此新增 CHANGELOG 条目或填写“无用户可见变更。”。软件开发批次与同批维护合并只更新一次版本号；正式版本号根据累计的产品变更影响确定。
 
-拿到正式发布授权后，先在 `develop` 分支把版本号转正，完成检查和复审，再提交、推送；然后把该提交里的生产内容同步到 `main`。下一批软件开发重新从 `dev.1` 开始。需要同步的地方有：三处清单、代理的两处版本声明、现行文档和根目录中英文 CHANGELOG；历史实测版本记录保持原样。
+拿到正式发布授权后，先在 `develop` 分支把版本号转正，完成检查和复审，再提交、推送；然后把该提交里的生产内容同步到 `main`。下一批软件开发重新从 `dev.1` 开始。需要同步的地方有：四处清单、代理的两处版本声明、现行文档和根目录中英文 CHANGELOG；历史实测版本记录保持原样。
 
 开发树的两份全量 CHANGELOG 保留开发批次。正式版按[写作与汇总规则](docs/versioning.md#changelog-与正式交付)逐项核对升级影响，再运行 `node scripts/build-release-changelog.mjs --check` 检查生成的正式记录。同步 `main` 的唯一日志来源是同一已确认开发提交的 `CHANGELOG.release.md` 和 `CHANGELOG.release.zh-cn.md`，分别对应生产根目录的 `CHANGELOG.md` 和 `CHANGELOG.zh-cn.md`。
 

@@ -331,8 +331,8 @@ test('identifiers/paths/keys are detected but placeholders and public repo links
   const root=fixture(t);
   write(root,'docs/safe.md','contact: maintainer@example.com\nhttps://github.com/org/repo\n<session-id>\n');
   assert.deepEqual(privacyFindings(root),[]);
-  write(root,'docs/unsafe.md','C:\\Users\\Example\\work\n12345678-1234-1234-1234-123456789abc\nsess_example\n-----BEGIN PRIVATE KEY-----');
-  assert.equal(privacyFindings(root).length,4);
+  write(root,'docs/unsafe.md','C:\\Users\\Example\\work\n~/.gemini/config/plugins/affinity-mcp/\n12345678-1234-1234-1234-123456789abc\nsess_example\n-----BEGIN PRIVATE KEY-----');
+  assert.equal(privacyFindings(root).length,5);
 });
 
 test('privacy-only edits are checked at Stop without any source changes',t=>{

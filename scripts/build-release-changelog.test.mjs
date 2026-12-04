@@ -98,6 +98,25 @@ test("reject a version before the first date group and a no-change marker mixed 
   }
 });
 
+test("both languages enforce category order and allow skipped categories", () => {
+  const draft = (title, categories, item) => "# " + title + "\n\n## 2026-10-11\n\n### 1.0.1\n\n" +
+    categories.map(category => `#### ${category}\n\n- ${item}\n`).join("\n");
+  const en = ["Added", "Fixed"], zh = ["新增", "修复"];
+  const build = (enOrder, zhOrder) => {
+    const inputs = {
+      "CHANGELOG.md": draft("Affinity MCP Changelog", enOrder, "Release entry."),
+      "CHANGELOG.zh-cn.md": draft("Affinity MCP 更新日志", zhOrder, "发布条目。"),
+    };
+    const output = buildReleaseChangelogs(path => inputs[path]);
+    assert.equal(output.get("CHANGELOG.release.md"), inputs["CHANGELOG.md"]);
+    assert.equal(output.get("CHANGELOG.release.zh-cn.md"), inputs["CHANGELOG.zh-cn.md"]);
+  };
+  build(en, zh);
+  assert.throws(() => build(en.toReversed(), zh), /Bilingual CHANGELOG/);
+  assert.throws(() => build(en, zh.toReversed()), /Bilingual CHANGELOG/);
+  assert.throws(() => build(en.toReversed(), zh.toReversed()), /Invalid release category for 1\.0\.1/);
+});
+
 test("both full histories explain a no-change release after user-visible development work", () => {
   const en = english.replace("#### Fixed\n\n- Preserve text when saving.", "No user-visible changes.");
   const zh = chinese.replace("#### 修复\n\n- 保存时保留文字。", "无用户可见变更。");

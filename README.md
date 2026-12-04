@@ -22,7 +22,7 @@
 
 - **Affinity by Canva** (must run locally on the same machine as your AI client)
 - **Node.js** 24.20 or newer (24.21+ recommended)
-- Supported AI client: **Codex**, **ZCode**, or **Claude Code**
+- Supported AI client: **Codex**, **ZCode**, **Claude Code**, or **Google Antigravity**
 
 ### 1. Enable MCP service
 
@@ -74,6 +74,18 @@ claude plugin install affinity-mcp@affinity-mcp
 <summary>ZCode</summary>
 
 Go to **Settings → Plugins → Create → Add Plugin Marketplace**, enter `Paloexiz/Affinity-MCP`, and install **affinity-mcp** from your personal marketplace. You can also add a local repository path directly.
+
+</details>
+
+<details>
+<summary>Google Antigravity</summary>
+
+Install the complete plugin directory (follow the [Antigravity manual installation guide](https://antigravity.google/docs/plugins#manual-plugin-installation)):
+
+- **Workspace**: Copy the plugin distribution files to `.agents/plugins/affinity-mcp/` in your project root.
+- **Global**: Copy the plugin distribution files to `~/.gemini/config/plugins/affinity-mcp/` (or run `agy plugin install <path-or-repo>` if using the Antigravity CLI).
+
+Then open **Customizations → Installed** in Antigravity, confirm **Community Tools for Affinity by Canva** (`affinity-mcp`) is enabled, and verify its MCP server (`affinity-mcp_affinity-by-canva`) is active.
 
 </details>
 
@@ -157,6 +169,8 @@ claude plugin update affinity-mcp@affinity-mcp
 
 **ZCode**: Refresh your personal marketplace and update. After updating, we recommend restarting your session so the updated tools and references take effect.
 
+**Google Antigravity**: Replace the installed plugin files in `.agents/plugins/affinity-mcp/` or `~/.gemini/config/plugins/affinity-mcp/` (or reinstall via `agy plugin install`) and start a new conversation so updated tools and Skill files take effect.
+
 See the [Changelog](CHANGELOG.md) ([简体中文](CHANGELOG.zh-cn.md)) for release history.
 
 </details>
@@ -171,7 +185,7 @@ With Affinity running and MCP enabled, run from the plugin directory:
 node skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs --plugin-root "<absolute-plugin-root>" --config codex
 ```
 
-Replace `<absolute-plugin-root>` with the absolute installation path; use `--config shared` for Claude Code / ZCode.
+Replace `<absolute-plugin-root>` with the absolute installation path; use `--config shared` for Claude Code / ZCode, or `--config antigravity` for Google Antigravity.
 
 The script checks the selected manifest, launch config, and proxy version, runs online tool discovery, and reads the SDK preamble. It does not run document scripts or change documents, settings, or the script panel. A pass confirms that the selected plugin copy reached its configured MCP endpoint, not that your client UI loaded this copy or that the full package is intact.
 
@@ -185,12 +199,12 @@ If the proxy returns a JSON-RPC error, the script prints the numeric code along 
 
 By default, the plugin communicates only with the local Affinity service. However, any document data, text, and previews returned to your AI client are passed on to the model provider configured in that client. Review our [Privacy Policy](PRIVACY.md) and [Terms of Service](TERMS.md) before use.
 
-This is an open-source community project maintained by [Paloexiz](https://github.com/Paloexiz), not an official product of OpenAI, Z.ai, Anthropic, Canva, or Affinity. Report issues via [GitHub Issues](https://github.com/Paloexiz/Affinity-MCP/issues) (public tracker; remove sensitive data before posting).
+This is an open-source community project maintained by [Paloexiz](https://github.com/Paloexiz), not an official product of OpenAI, Z.ai, Anthropic, Google, Canva, or Affinity. Report issues via [GitHub Issues](https://github.com/Paloexiz/Affinity-MCP/issues) (public tracker; remove sensitive data before posting).
 
 ## Project structure and credits
 
 Release channels and versioning conventions are documented in the [versioning guide](docs/versioning.md).
 
-The layout follows [Superpowers](https://github.com/obra/superpowers); ZCode reuses this format through its [plugin compatibility feature](https://zcode.z.ai/en/docs/plugin); the Claude Code integration follows the official [plugin guidelines](https://code.claude.com/docs/en/plugins-reference) and [marketplace specifications](https://code.claude.com/docs/en/plugin-marketplaces).
+The layout follows [Superpowers](https://github.com/obra/superpowers); ZCode reuses this format through its [plugin compatibility feature](https://zcode.z.ai/en/docs/plugin); the Claude Code integration follows the official [plugin guidelines](https://code.claude.com/docs/en/plugins-reference) and [marketplace specifications](https://code.claude.com/docs/en/plugin-marketplaces); the Google Antigravity integration follows the official [plugin guide](https://antigravity.google/docs/build-plugins).
 
 The proxy implementation and bundled Skill are derived from [deba33/codex-plugins-by-deba33](https://github.com/deba33/codex-plugins-by-deba33) (source commit `9f2c2db` in Paloexiz's fork). Upstream MIT attribution is retained in [LICENSE.upstream](LICENSE.upstream) and [NOTICE](NOTICE). This project is licensed under the [MIT License](LICENSE).

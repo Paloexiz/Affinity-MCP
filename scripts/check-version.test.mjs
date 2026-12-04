@@ -10,17 +10,27 @@ import { checkIncrement, checkRepository, parseVersion } from "./check-version.m
 const cli = fileURLToPath(new URL("./check-version.mjs", import.meta.url));
 const proxyPath = "skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs";
 const legacyProxyPath = "scripts/affinity-mcp-proxy.mjs";
+const antigravityManifestPath = ".antigravity-plugin/plugin.json";
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), "affinity-mcp-test-version-中文-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   return root;
 }
 
-function files(version, layout = proxyPath) {
+function files(version, layout = proxyPath, { includeAntigravity = true } = {}) {
   return {
     ".codex-plugin/plugin.json": JSON.stringify({ name: "affinity-mcp", version }),
     ".claude-plugin/plugin.json": JSON.stringify({ name: "affinity-mcp", version }),
     ".claude-plugin/marketplace.json": JSON.stringify({ plugins: [{ name: "affinity-mcp", version }] }),
+    ...(includeAntigravity ? {
+      [antigravityManifestPath]: JSON.stringify({
+        $schema: "https://antigravity.google/schemas/v1/plugin.json",
+        name: "affinity-mcp",
+        displayName: "Affinity MCP",
+        version,
+        logo: "assets/affinity-mcp-icon.svg",
+      }),
+    } : {}),
     [layout]: `const a = { clientInfo: { name: "affinity-mcp-proxy", version: "${version}" } };\nconst b = { serverInfo: { name: "affinity-mcp", version: "${version}" } };\n`,
     "docs/README.md": `当前仓库清单为插件 \`${version}\`\n`,
     "docs/architecture.md": `插件标识 \`${version}\`\n`,
@@ -42,8 +52,8 @@ function git(root, args) {
   return execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: "pipe" }).trim();
 }
 
-function commit(root, version, layout = proxyPath) {
-  write(root, files(version, layout));
+function commit(root, version, layout = proxyPath, options = {}) {
+  write(root, files(version, layout, options));
   git(root, ["add", "."]);
   git(root, ["-c", "core.hooksPath=.git/affinity-mcp-test-no-hooks", "-c", "user.name=Version test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgSign=false", "commit", "-m", "Synthetic version snapshot"]);
   return git(root, ["rev-parse", "HEAD"]);
@@ -338,7 +348,7 @@ test("partial clones fail on missing baseline blobs without fetching or adding l
     git(root, ["-c", "protocol.file.allow=always", "clone", "--filter=blob:none", "--no-checkout", pathToFileURL(seed).href, clone]);
     write(clone, files("0.1.16-dev.1"));
     assert.equal(git(clone, ["config", "remote.origin.promisor"]), "true");
-    for (const path of [".codex-plugin/plugin.json", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json"]) {
+    for (const path of [".codex-plugin/plugin.json", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", antigravityManifestPath]) {
       const bytes = execFileSync("git", ["--no-lazy-fetch", "show", `${baseline}:${path}`], { cwd: seed, stdio: "pipe" });
       const inserted = execFileSync("git", ["--no-lazy-fetch", "hash-object", "-w", "--stdin"], { cwd: clone, input: bytes, encoding: "utf8", stdio: "pipe" }).trim();
       assert.equal(inserted, git(seed, ["rev-parse", `${baseline}:${path}`]));
@@ -387,7 +397,7 @@ test("legacy baselines support uncommitted stable CLI candidates and still enfor
       if (args.length) assert.deepEqual(actual.baselines.from, { commit: baseline, version: "0.3.0" });
     }
     const clean = files("0.3.0", layout);
-    for (const path of [".codex-plugin/plugin.json", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", layout]) {
+    for (const path of [".codex-plugin/plugin.json", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", antigravityManifestPath, layout]) {
       for (const occurrence of clean[path].matchAll(/0\.3\.0/g)) {
         rmSync(join(root, proxyPath), { force: true });
         write(root, clean);
@@ -422,4 +432,131 @@ test("zero or two historical proxy paths fail and current files still require th
   const root = fixture(t);
   write(root, files("0.4.1-dev.1", legacyProxyPath));
   assert.throws(() => checkRepository(root, { channel: "development" }), /Cannot read required file: skills\/affinity-mcp\/scripts\/affinity-mcp-proxy\.mjs/);
+});
+
+test("current tree requires Antigravity manifest while legacy three-manifest commits remain readable", t => {
+  const root = fixture(t);
+  git(root, ["init", "--quiet"]);
+  const legacyStable = commit(root, "0.5.4", proxyPath, { includeAntigravity: false });
+  assert.throws(
+    () => git(root, ["rev-parse", "--verify", `${legacyStable}:${antigravityManifestPath}`]),
+    /./,
+    "Legacy baseline tree must not contain .antigravity-plugin/plugin.json",
+  );
+  write(root, files("0.6.0-dev.1"));
+  assert.equal(checkRepository(root, { channel: "development", from: legacyStable, stable: legacyStable }).baselines.from.version, "0.5.4");
+
+  rmSync(join(root, antigravityManifestPath));
+  assert.throws(
+    () => checkRepository(root, { channel: "development" }),
+    /Cannot read required file: \.antigravity-plugin\/plugin\.json\./,
+  );
+
+  const badAntigravity = commit(root, "0.5.5-dev.1");
+  write(root, { [antigravityManifestPath]: files("0.5.5-dev.1")[antigravityManifestPath].replace("0.5.5-dev.1", "0.5.5-dev.2") });
+  git(root, ["add", "."]);
+  git(root, ["-c", "core.hooksPath=.git/affinity-mcp-test-no-hooks", "-c", "user.name=Version test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgSign=false", "commit", "-m", "Mismatched Antigravity version"]);
+  const mismatchedCommit = git(root, ["rev-parse", "HEAD"]);
+  write(root, { [antigravityManifestPath]: "{corrupt" });
+  git(root, ["add", "."]);
+  git(root, ["-c", "core.hooksPath=.git/affinity-mcp-test-no-hooks", "-c", "user.name=Version test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgSign=false", "commit", "-m", "Corrupt Antigravity JSON"]);
+  const corruptCommit = git(root, ["rev-parse", "HEAD"]);
+  git(root, ["rm", "--quiet", antigravityManifestPath]);
+  write(root, { [`${antigravityManifestPath}/nested.txt`]: "directory-entry" });
+  git(root, ["add", "."]);
+  git(root, ["-c", "core.hooksPath=.git/affinity-mcp-test-no-hooks", "-c", "user.name=Version test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgSign=false", "commit", "-m", "Directory at Antigravity manifest path"]);
+  const directoryCommit = git(root, ["rev-parse", "HEAD"]);
+  rmSync(join(root, antigravityManifestPath), { recursive: true, force: true });
+
+  git(root, ["read-tree", "--reset", badAntigravity]);
+  const symlinkBlob = execFileSync("git", ["hash-object", "-w", "--stdin"], {
+    cwd: root,
+    input: JSON.stringify({ name: "affinity-mcp", version: "0.5.5-dev.1" }),
+    encoding: "utf8",
+    stdio: "pipe",
+  }).trim();
+  git(root, ["update-index", "--add", "--cacheinfo", `120000,${symlinkBlob},.codex-plugin/plugin.json`]);
+  const symlinkTree = git(root, ["write-tree"]);
+  const symlinkManifestCommit = git(root, [
+    "-c", "user.name=Version test", "-c", "user.email=test@example.invalid",
+    "commit-tree", symlinkTree, "-p", badAntigravity, "-m", "Symlink at Codex manifest path",
+  ]);
+  git(root, ["read-tree", "--reset", badAntigravity]);
+
+  write(root, files("0.6.0-dev.1"));
+  assert.throws(() => checkRepository(root, { channel: "development", from: mismatchedCommit, stable: legacyStable }), /Version mismatch: Antigravity manifest\./);
+  assert.throws(() => checkRepository(root, { channel: "development", from: corruptCommit, stable: legacyStable }), /Invalid JSON: \.antigravity-plugin\/plugin\.json\./);
+  assert.throws(() => checkRepository(root, { channel: "development", from: directoryCommit, stable: legacyStable }), /Invalid Git baseline entry: \.antigravity-plugin\/plugin\.json\./);
+  assert.throws(() => checkRepository(root, { channel: "development", from: symlinkManifestCommit, stable: legacyStable }), /Invalid Git baseline entry: \.codex-plugin\/plugin\.json\./);
+  assert.equal(checkRepository(root, { channel: "development", from: badAntigravity, stable: legacyStable }).baselines.from.version, "0.5.5-dev.1");
+});
+
+test("partial clones fail when only the Antigravity manifest blob is missing without fetching or adding local objects", t => {
+  const root = mkdtempSync(join(tmpdir(), "affinity-mcp-test-version-antigravity-partial-"));
+  try {
+    const seed = join(root, "seed");
+    const clone = join(root, "clone");
+    const tracePath = join(root, "affinity-mcp-test-git-trace.log");
+    mkdirSync(seed);
+    git(seed, ["init", "--quiet"]);
+    git(seed, ["config", "uploadpack.allowFilter", "true"]);
+    const stable = commit(seed, "0.5.4", proxyPath, { includeAntigravity: false });
+    assert.equal(
+      git(seed, ["ls-tree", "-r", "--name-only", stable, "--", antigravityManifestPath]),
+      "",
+      "Legacy baseline tree must not contain .antigravity-plugin/plugin.json",
+    );
+    const baseline = commit(seed, "0.6.0-dev.2");
+    const antigravityBlob = git(seed, ["rev-parse", `${baseline}:${antigravityManifestPath}`]);
+    const otherPaths = [".codex-plugin/plugin.json", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", proxyPath];
+    for (const path of otherPaths) {
+      assert.notEqual(antigravityBlob, git(seed, ["rev-parse", `${baseline}:${path}`]), "Antigravity manifest must have a distinct blob ID");
+    }
+    git(root, ["-c", "protocol.file.allow=always", "clone", "--filter=blob:none", "--no-checkout", pathToFileURL(seed).href, clone]);
+    write(clone, files("0.6.0-dev.3"));
+    for (const [targetCommit, paths] of [[baseline, otherPaths], [stable, otherPaths]]) {
+      for (const path of paths) {
+        const bytes = execFileSync("git", ["--no-lazy-fetch", "show", `${targetCommit}:${path}`], { cwd: seed, stdio: "pipe" });
+        const inserted = execFileSync("git", ["--no-lazy-fetch", "hash-object", "-w", "--stdin"], { cwd: clone, input: bytes, encoding: "utf8", stdio: "pipe" }).trim();
+        assert.equal(inserted, git(seed, ["rev-parse", `${targetCommit}:${path}`]));
+      }
+    }
+    const localObjects = () => ({
+      packs: readdirSync(join(clone, ".git", "objects", "pack")).sort(),
+      ids: git(clone, ["--no-lazy-fetch", "cat-file", "--batch-all-objects", "--batch-check=%(objectname)"]).split(/\r?\n/).sort(),
+    });
+    const before = localObjects();
+    assert.equal(before.ids.includes(antigravityBlob), false, "Only the Antigravity manifest blob is absent before the CLI check");
+    const result = spawnSync(process.execPath, [cli, "--root", clone, "--channel", "development", "--from", baseline, "--stable", stable], {
+      encoding: "utf8",
+      env: { ...process.env, GIT_TRACE: tracePath, GIT_NO_LAZY_FETCH: "0" },
+    });
+    const trace = readFileSync(tracePath, "utf8");
+    const after = localObjects();
+    const fetches = [...trace.matchAll(/built-in: git fetch\b/g)].length;
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, "");
+    assert.equal(result.stderr, "Cannot verify the requested Git baseline locally; confirm the commit and available objects. No fetch was attempted.\n");
+    assert.ok(trace.includes(`show ${baseline}:${antigravityManifestPath}`), "Trace reaches the missing Antigravity manifest blob");
+    assert.equal(fetches, 0);
+    assert.deepEqual(after, before, "No pack or local object is added by the failed check");
+
+    const antigravityBytes = execFileSync("git", ["--no-lazy-fetch", "show", `${baseline}:${antigravityManifestPath}`], { cwd: seed, stdio: "pipe" });
+    const restoredBlob = execFileSync("git", ["--no-lazy-fetch", "hash-object", "-w", "--stdin"], { cwd: clone, input: antigravityBytes, encoding: "utf8", stdio: "pipe" }).trim();
+    assert.equal(restoredBlob, antigravityBlob);
+    const okTracePath = join(root, "affinity-mcp-test-git-trace-ok.log");
+    const okResult = spawnSync(process.execPath, [cli, "--root", clone, "--channel", "development", "--from", baseline, "--stable", stable], {
+      encoding: "utf8",
+      env: { ...process.env, GIT_TRACE: okTracePath, GIT_NO_LAZY_FETCH: "0" },
+    });
+    const okTrace = readFileSync(okTracePath, "utf8");
+    assert.equal(okResult.status, 0, okResult.stderr);
+    assert.equal([...okTrace.matchAll(/built-in: git fetch\b/g)].length, 0);
+    const parsed = JSON.parse(okResult.stdout);
+    assert.equal(parsed.version, "0.6.0-dev.3");
+    assert.equal(parsed.baselines.from.version, "0.6.0-dev.2");
+    assert.equal(parsed.baselines.stable.version, "0.5.4");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

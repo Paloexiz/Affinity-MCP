@@ -12,12 +12,14 @@ const cli = join(repository, scripts, "affinity-mcp-smoke.mjs");
 const codexManifest = ".codex-plugin/plugin.json";
 const sharedManifest = ".claude-plugin/plugin.json";
 const sharedConfig = ".mcp.json";
+const antigravityManifest = ".antigravity-plugin/plugin.json";
+const antigravityConfig = "mcp_config.json";
 
 function installedPlugin(t) {
   const workspace = mkdtempSync(join(tmpdir(), "affinity-mcp-test-smoke-"));
   t.after(() => rmSync(workspace, { recursive: true, force: true }));
   const root = join(workspace, "Plugin 中文 $1");
-  for (const file of [codexManifest, sharedManifest, sharedConfig]) {
+  for (const file of [codexManifest, sharedManifest, sharedConfig, antigravityManifest, antigravityConfig]) {
     mkdirSync(dirname(join(root, file)), { recursive: true });
     copyFileSync(join(repository, file), join(root, file));
   }
@@ -27,7 +29,7 @@ function installedPlugin(t) {
     });
   }
   function configure(config, update) {
-    const file = join(root, config === "codex" ? codexManifest : sharedConfig);
+    const file = join(root, config === "codex" ? codexManifest : config === "shared" ? sharedConfig : antigravityConfig);
     const data = JSON.parse(readFileSync(file, "utf8"));
     update(data.mcpServers["affinity-by-canva"]);
     writeFileSync(file, JSON.stringify(data));
@@ -74,7 +76,24 @@ function installProxy(root, {
   `);
 }
 
-for (const [file, config] of [[codexManifest, "codex"], [sharedManifest, "shared"], [sharedConfig, "shared"]]) {
+test("stderr uses a byte budget and only retains fallback diagnostics inside it", t => {
+  const { root, run } = installedPlugin(t);
+  const fill = 'process.stderr.write("é".repeat(512 * 1024));';
+  installProxy(root, { onClose: fill });
+  assert.equal(run("codex").status, 0);
+  installProxy(root, { onClose: fill + 'process.stderr.write("Affinity discovery unavailable; using fallback tools:");' });
+  expectFailure(run("codex"), "cleanup: Proxy diagnostics exceeded the check limit");
+  installProxy(root, { fallback: true, onClose: fill });
+  expectFailure(run("codex"), "tools/list: Discovery used fallback tools; online discovery was not verified");
+});
+
+for (const [file, config] of [
+  [codexManifest, "codex"],
+  [sharedManifest, "shared"],
+  [sharedConfig, "shared"],
+  [antigravityManifest, "antigravity"],
+  [antigravityConfig, "antigravity"],
+]) {
   test(`connection CLI identifies a null ${file}`, t => {
     const { root, run } = installedPlugin(t);
     writeFileSync(join(root, file), "null");
@@ -82,7 +101,7 @@ for (const [file, config] of [[codexManifest, "codex"], [sharedManifest, "shared
   });
 }
 
-for (const config of ["codex", "shared"]) {
+for (const config of ["codex", "shared", "antigravity"]) {
   test(`connection CLI checks the preamble error flag for ${config}`, t => {
     const { root, run } = installedPlugin(t);
     for (const isError of ["true", "false", 0, 1, null, ["private-example"], { note: "private-example" }]) {
@@ -180,6 +199,33 @@ for (const config of ["codex", "shared"]) {
     }
     configure(config, launch => { launch.args = [join(dirname(root), "other-plugin", proxy)]; });
     expectFailure(run(config), "configuration: Unsupported proxy path");
+    const rootVar = config === "shared" ? "${CLAUDE_PLUGIN_ROOT}" : config === "antigravity" ? "${PLUGIN_ROOT}" : null;
+    const prefix = rootVar ? `${rootVar}/` : "";
+    configure(config, launch => { launch.args = [`${prefix}missing/../${scripts}/affinity-mcp-proxy.mjs`]; });
+    expectFailure(run(config), "configuration: Unsupported proxy path");
+    if (rootVar) {
+      configure(config, launch => { launch.args = [`${rootVar}/${rootVar}/../${scripts}/affinity-mcp-proxy.mjs`]; });
+      expectFailure(run(config), "configuration: Unsupported proxy path");
+    }
+  });
+
+  test(`connection CLI rejects non-stdio type and non-enabled launcher flags for ${config}`, t => {
+    const { root, run, configure } = installedPlugin(t);
+    const configPath = join(root, config === "codex" ? ".codex-plugin/plugin.json" : config === "shared" ? ".mcp.json" : "mcp_config.json");
+    const original = readFileSync(configPath, "utf8");
+    installProxy(root);
+    for (const badType of ["http", "", null, false, 0]) {
+      configure(config, launch => { launch.type = badType; });
+      expectFailure(run(config), "configuration: Unsupported or disabled MCP config");
+    }
+    writeFileSync(configPath, original);
+    for (const badEnabled of [false, "true", null, 0]) {
+      configure(config, launch => { launch.enabled = badEnabled; });
+      expectFailure(run(config), "configuration: Unsupported or disabled MCP config");
+    }
+    writeFileSync(configPath, original);
+    configure(config, launch => { launch.type = "stdio"; launch.enabled = true; });
+    assert.equal(run(config).status, 0);
   });
 }
 
@@ -197,7 +243,10 @@ test("connection CLI resolves the selected host's launcher from a separate work 
 
   expectLaunch("codex", root);
   expectLaunch("shared", workspace);
+  expectLaunch("antigravity", workspace);
   configure("codex", launch => { launch.args = ["${CLAUDE_PLUGIN_ROOT}/" + relative]; });
+  expectFailure(run("codex"), "configuration: Unknown launcher variable");
+  configure("codex", launch => { launch.args = ["${PLUGIN_ROOT}/" + relative]; });
   expectFailure(run("codex"), "configuration: Unknown launcher variable");
   configure("codex", launch => { launch.args = [relative]; delete launch.cwd; });
   expectFailure(run("codex"), "configuration: Relative proxy path requires a Codex plugin root cwd");
@@ -208,9 +257,90 @@ test("connection CLI resolves the selected host's launcher from a separate work 
   expectLaunch("shared", workspace);
   configure("shared", launch => { launch.cwd = root; });
   expectFailure(run("shared"), "configuration: Unsupported shared launcher cwd");
-  configure("shared", launch => { delete launch.cwd; });
+  configure("shared", launch => { delete launch.cwd; launch.args = ["${PLUGIN_ROOT}/" + relative]; });
+  expectFailure(run("shared"), "configuration: Unknown launcher variable");
   configure("shared", launch => { launch.args = [relative]; });
   expectFailure(run("shared"), "configuration: Shared proxy path must be absolute after variable expansion");
+
+  configure("antigravity", launch => { launch.env.CUSTOM_ROOT = "${PLUGIN_ROOT}/skills"; launch.env.LITERAL_DOLLAR = "$100"; });
+  installProxy(root, {
+    onClose: `if (process.cwd() !== ${JSON.stringify(realpathSync(workspace))} || process.env.CUSTOM_ROOT !== ${JSON.stringify(`${realpathSync.native(root)}/skills`)} || process.env.LITERAL_DOLLAR !== "$100") process.exitCode = 3;`,
+  });
+  assert.equal(run("antigravity").status, 0);
+
+  configure("antigravity", launch => { launch.cwd = "${PLUGIN_ROOT}"; });
+  expectLaunch("antigravity", root);
+  configure("antigravity", launch => { launch.cwd = "."; });
+  expectFailure(run("antigravity"), "configuration: Antigravity launcher cwd must be an absolute path pointing to the plugin root");
+  configure("antigravity", launch => { launch.cwd = workspace; });
+  expectFailure(run("antigravity"), "configuration: Only the plugin root cwd is supported");
+  configure("antigravity", launch => { launch.cwd = null; });
+  expectFailure(run("antigravity"), "configuration: Launcher values must be strings");
+  configure("antigravity", launch => { delete launch.cwd; launch.args = [relative]; });
+  expectFailure(run("antigravity"), "configuration: Antigravity proxy path must be absolute after variable expansion");
+
+  configure("antigravity", launch => { launch.args = ["${CLAUDE_PLUGIN_ROOT}/" + relative]; });
+  expectFailure(run("antigravity"), "configuration: Unknown launcher variable");
+  configure("antigravity", launch => { launch.args = ["${PLUGIN_ROOT}/" + relative]; launch.cwd = "${CLAUDE_PLUGIN_ROOT}"; });
+  expectFailure(run("antigravity"), "configuration: Unknown launcher variable");
+  configure("antigravity", launch => { delete launch.cwd; launch.env.BAD = "${CLAUDE_PLUGIN_ROOT}/x"; });
+  expectFailure(run("antigravity"), "configuration: Unknown launcher variable");
+  configure("antigravity", launch => { delete launch.env.BAD; launch.command = "${PLUGIN_ROOT}/node"; });
+  expectFailure(run("antigravity"), "configuration: Antigravity does not expand ${PLUGIN_ROOT} in command");
+});
+
+test("Antigravity rejects disabled manifests/servers, remote URLs, bad cwds, legacy layout, and skill-only installs", t => {
+  const { root, workspace, run, configure } = installedPlugin(t);
+  installProxy(root);
+  const manifestFile = join(root, antigravityManifest);
+  const originalManifest = readFileSync(manifestFile, "utf8");
+  const configFile = join(root, antigravityConfig);
+  const originalConfig = readFileSync(configFile, "utf8");
+
+  writeFileSync(manifestFile, JSON.stringify({ ...JSON.parse(originalManifest), disabled: true }));
+  expectFailure(run("antigravity"), "configuration: Plugin manifest is disabled");
+  for (const bad of ["true", "false", 0, 1, null]) {
+    writeFileSync(manifestFile, JSON.stringify({ ...JSON.parse(originalManifest), disabled: bad }));
+    expectFailure(run("antigravity"), "configuration: Invalid plugin manifest disabled flag");
+  }
+  writeFileSync(manifestFile, originalManifest);
+
+  configure("antigravity", launch => { launch.disabled = true; });
+  expectFailure(run("antigravity"), "configuration: MCP server config is disabled");
+  for (const bad of ["true", "false", 0, 1, null]) {
+    configure("antigravity", launch => { launch.disabled = bad; });
+    expectFailure(run("antigravity"), "configuration: Invalid MCP server disabled flag");
+  }
+  writeFileSync(configFile, originalConfig);
+
+  for (const field of ["url", "serverUrl"]) {
+    configure("antigravity", launch => { launch[field] = "https://example.invalid/mcp"; });
+    expectFailure(run("antigravity"), "configuration: Remote MCP server URLs are not supported");
+    writeFileSync(configFile, originalConfig);
+  }
+  configure("antigravity", launch => { launch.type = "http"; });
+  expectFailure(run("antigravity"), "configuration: Unsupported or disabled MCP config");
+  writeFileSync(configFile, originalConfig);
+
+  if (process.platform !== "win32") {
+    configure("antigravity", launch => { launch.cwd = "${PLUGIN_ROOT}/missing/.."; });
+    expectFailure(run("antigravity"), "configuration: Cannot resolve launcher cwd (ENOENT)");
+    const outside = join(workspace, "outside", "leaf");
+    mkdirSync(outside, { recursive: true });
+    symlinkSync(outside, join(root, "alias"), "dir");
+    configure("antigravity", launch => { launch.cwd = "${PLUGIN_ROOT}/alias/.."; });
+    expectFailure(run("antigravity"), "configuration: Only the plugin root cwd is supported");
+    writeFileSync(configFile, originalConfig);
+  }
+
+  configure("antigravity", launch => { launch.args = ["${PLUGIN_ROOT}/scripts/affinity-mcp-proxy.mjs"]; });
+  mkdirSync(join(root, "scripts"), { recursive: true });
+  copyFileSync(join(root, scripts, "affinity-mcp-proxy.mjs"), join(root, "scripts/affinity-mcp-proxy.mjs"));
+  expectFailure(run("antigravity"), "configuration: Unsupported proxy path");
+  writeFileSync(configFile, originalConfig);
+
+  rmSync(manifestFile);
+  expectFailure(run("antigravity"), "configuration: Cannot read .antigravity-plugin/plugin.json (ENOENT)");
 });
 
 test("Codex requires a traversable working directory before launching its relative script", t => {
@@ -239,14 +369,17 @@ test("Windows launch paths distinguish a missing drive from an equivalent drive 
   installProxy(root);
   const absolute = join(realpathSync(root), scripts, "affinity-mcp-proxy.mjs");
   const driveRelative = "\\" + absolute.slice(parse(absolute).root.length);
-  for (const [config, file] of [["codex", codexManifest], ["shared", sharedConfig]]) {
+  for (const [config, file] of [["codex", codexManifest], ["shared", sharedConfig], ["antigravity", antigravityConfig]]) {
     const manifest = JSON.parse(readFileSync(join(root, file), "utf8"));
     const launch = manifest.mcpServers["affinity-by-canva"];
     delete launch.cwd;
     launch.args = [driveRelative];
     writeFileSync(join(root, file), JSON.stringify(manifest));
-    const message = config === "shared" ? "Shared proxy path must be absolute after variable expansion" :
-      "Relative proxy path requires a Codex plugin root cwd";
+    const message = config === "shared"
+      ? "Shared proxy path must be absolute after variable expansion"
+      : config === "antigravity"
+        ? "Antigravity proxy path must be absolute after variable expansion"
+        : "Relative proxy path requires a Codex plugin root cwd";
     expectFailure(run(config), "configuration: " + message);
     const alternateRoot = join(dirname(realpathSync(root)), "PLUGIN 中文 $1");
     const alternate = join(alternateRoot, scripts, "affinity-mcp-proxy.mjs");

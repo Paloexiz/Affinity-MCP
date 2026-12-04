@@ -1,0 +1,27 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "affinity-mcp",
+  "displayName": "Community Tools for Affinity by Canva",
+  "version": "0.6.0-dev.3",
+  "description": "Unofficial community plugin connecting to Affinity by Canva's local MCP server for SDK scripting and document previews.",
+  "logo": "assets/affinity-mcp-icon.svg",
+  "suggestedPrompts": [
+    "Read the Affinity SDK preamble.",
+    "List open Affinity documents.",
+    "Render the current Affinity spread."
+  ],
+  "author": {
+    "name": "Paloexiz",
+    "url": "https://github.com/Paloexiz"
+  },
+  "homepage": "https://github.com/Paloexiz/Affinity-MCP",
+  "repository": "https://github.com/Paloexiz/Affinity-MCP",
+  "license": "MIT",
+  "keywords": [
+    "affinity",
+    "canva",
+    "mcp",
+    "scripting",
+    "design"
+  ]
+}

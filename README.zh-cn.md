@@ -22,7 +22,7 @@
 
 - **Affinity by Canva**（需与 AI 客户端运行在同一台设备上）
 - **Node.js** 24.20 及以上（推荐 24.21+）
-- 支持插件的客户端：**Codex**、**ZCode** 或 **Claude Code**
+- 支持插件的客户端：**Codex**、**ZCode**、**Claude Code** 或 **Google Antigravity**
 
 ### 1. 启用 MCP 服务
 
@@ -74,6 +74,18 @@ claude plugin install affinity-mcp@affinity-mcp
 <summary>ZCode</summary>
 
 进入 **设置 → 插件 → 创建 → 添加插件市场**，输入 `Paloexiz/Affinity-MCP` 后在个人市场中安装 **affinity-mcp**，也可以直接添加本地仓库路径。
+
+</details>
+
+<details>
+<summary>Google Antigravity</summary>
+
+安装完整插件目录（参考 [Antigravity 手动安装文档](https://antigravity.google/docs/plugins#manual-plugin-installation)）：
+
+- **工作区安装**：将插件分发文件复制到项目根目录的 `.agents/plugins/affinity-mcp/`。
+- **全局安装**：将插件分发文件复制到 `~/.gemini/config/plugins/affinity-mcp/`（或使用 Antigravity CLI 运行 `agy plugin install <路径或仓库>`）。
+
+随后在 Antigravity 打开 **Customizations → Installed**，确认 **Community Tools for Affinity by Canva**（`affinity-mcp`）已启用，并核对关联 MCP 服务 `affinity-mcp_affinity-by-canva` 处于活跃状态。
 
 </details>
 
@@ -156,6 +168,8 @@ claude plugin update affinity-mcp@affinity-mcp
 
 **ZCode**：在个人市场刷新后更新插件。更新后建议重启会话，让新工具和参考说明生效。
 
+**Google Antigravity**：将 `.agents/plugins/affinity-mcp/` 或 `~/.gemini/config/plugins/affinity-mcp/` 中的文件替换为新版分发内容（或通过 `agy plugin install` 重新安装），并开启新会话让更新后的工具与 Skill 生效。
+
 历史版本变更记录详见[更新日志](CHANGELOG.zh-cn.md)（[English](CHANGELOG.md)）。
 
 </details>
@@ -170,7 +184,7 @@ claude plugin update affinity-mcp@affinity-mcp
 node skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs --plugin-root "<absolute-plugin-root>" --config codex
 ```
 
-把 `<absolute-plugin-root>` 换成实际安装目录的绝对路径；Claude Code / ZCode 用 `--config shared`。
+把 `<absolute-plugin-root>` 换成实际安装目录的绝对路径；Claude Code / ZCode 用 `--config shared`，Google Antigravity 用 `--config antigravity`。
 
 这个脚本会检查所选清单、启动配置和代理版本，完成在线工具发现并读取 SDK preamble（即 SDK 说明）。它不执行文档脚本，也不会改动文档、设置或脚本库。检查通过表示所选插件副本能连上配置的 MCP 端点，不代表客户端界面加载的就是这一份，也不校验完整安装包文件。
 
@@ -184,12 +198,12 @@ node skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs --plugin-root "<absolute
 
 插件默认只和本机的 Affinity 服务通信。不过，返回给 AI 客户端的文档数据、文本和预览，会由客户端发送给它配置的模型提供方。使用前请阅读[隐私政策](PRIVACY.zh-cn.md)与[服务条款](TERMS.zh-cn.md)。
 
-本项目是由 [Paloexiz](https://github.com/Paloexiz) 维护的开源社区项目，不是 OpenAI、Z.ai、Anthropic、Canva 或 Affinity 的官方产品。有问题请提交到 [GitHub Issues](https://github.com/Paloexiz/Affinity-MCP/issues)（公开渠道，提交前请先去掉敏感信息）。
+本项目是由 [Paloexiz](https://github.com/Paloexiz) 维护的开源社区项目，不是 OpenAI、Z.ai、Anthropic、Google、Canva 或 Affinity 的官方产品。有问题请提交到 [GitHub Issues](https://github.com/Paloexiz/Affinity-MCP/issues)（公开渠道，提交前请先去掉敏感信息）。
 
 ## 项目说明与致谢
 
 开发渠道与版本管理规范见[版本说明](docs/versioning.md)。
 
-插件目录结构参考 [Superpowers](https://github.com/obra/superpowers)；ZCode 通过[插件兼容能力](https://zcode.z.ai/cn/docs/plugin)复用这套结构；Claude Code 集成遵循官方[插件规范](https://code.claude.com/docs/en/plugins-reference)与[市场规范](https://code.claude.com/docs/en/plugin-marketplaces)。
+插件目录结构参考 [Superpowers](https://github.com/obra/superpowers)；ZCode 通过[插件兼容能力](https://zcode.z.ai/cn/docs/plugin)复用这套结构；Claude Code 集成遵循官方[插件规范](https://code.claude.com/docs/en/plugins-reference)与[市场规范](https://code.claude.com/docs/en/plugin-marketplaces)；Google Antigravity 集成遵循官方[插件构建指南](https://antigravity.google/docs/build-plugins)。
 
 代理实现和随包 Skill 改编自 [deba33/codex-plugins-by-deba33](https://github.com/deba33/codex-plugins-by-deba33)（源提交是 Paloexiz fork 里的 `9f2c2db`）。上游 MIT 许可和版权声明保留在 [LICENSE.upstream](LICENSE.upstream) 和 [NOTICE](NOTICE) 中；本项目采用 [MIT 许可证](LICENSE)。

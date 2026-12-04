@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkLinks } from "./check-links.mjs";
+import { checkLinks, checkProductionReferences } from "./check-links.mjs";
 
 const cli = fileURLToPath(new URL("./check-links.mjs", import.meta.url));
 function fixture(t) {
@@ -35,6 +35,82 @@ test("broken target, fragment, ignored file, traversal and absolute paths fail",
   }
   const f = fixture(t); f.write("README.md", "[missing][absent]\n");
   assert.throws(() => f.check(), /reference/);
+});
+
+test("shortcut links and images resolve only used definitions, with files and anchors checked", t => {
+  const f = fixture(t);
+  const definitions = "\n\n[User   Manual]: docs/page.md#explicit\n[logo]: <assets/中文%20图.png>\n[unused]: missing.md";
+  f.write("README.md", "[USER Manual] ![Logo] [ordinary text]" + definitions);
+  assert.equal(f.check().links, 2);
+  for (const [use, target, error] of [
+    ["[Manual]", "missing.md", /Missing local link/],
+    ["![Manual]", "missing.png", /Missing local link/],
+    ["[Manual]", "docs/page.md#absent", /Missing link anchor/],
+    ["\\\\[Manual]", "missing.md", /Missing local link/],
+  ]) {
+    f.write("README.md", use + "\n\n[manual]: " + target);
+    assert.throws(() => f.check(), error);
+  }
+});
+
+test("literal shortcuts and labels inside other link syntax do not activate unused definitions", t => {
+  const f = fixture(t);
+  f.write("README.md", [
+    "[Ghost](docs/page.md \"[Ghost]\") [Ghost][Page] [Page][] [ordinary]",
+    "\\[Ghost] !\\[Ghost] `[Ghost]` <!-- ![Ghost] -->",
+    '<span title="a > [Ghost]">text</span> <a href="docs/page.md" title="[Ghost]">page</a>',
+    "```md", "[Ghost]", "```", "",
+    '[Ghost]: missing.md "a [Ghost] title"', "[Page]: docs/page.md#explicit",
+  ].join("\n"));
+  assert.equal(f.check().links, 4);
+  f.write("page.html", '<p>[Ghost]</p>\n[Ghost]: absent.md\n<a href="docs/page.md">page</a>');
+  assert.equal(f.check().links, 5);
+});
+
+test("reference definitions can span lines and begin paragraphs in quote and list containers", t => {
+  const f = fixture(t);
+  f.write("README.md", [
+    "[long label] [text][long label] [long label][]", "",
+    "> [long", "> label]:", ">   docs/page.md#explicit", '>   "[Ghost]"', "",
+    "- [Other]: docs/page.md#repeat", "", "[Other]", "", "[Ghost]: missing.md",
+  ].join("\n"));
+  assert.equal(f.check().links, 4);
+  f.write("README.md", "[manual]\n\n[manual]:\n  missing.md\n");
+  assert.throws(() => f.check(), /Missing local link/);
+});
+
+test("literal Markdown blocks, prose definitions and autolinks leave bracketed text alone", t => {
+  const f = fixture(t);
+  for (const literal of [
+    "    [Ghost]", "-     [Ghost]", "> ~~~\n> [Ghost]\n> ~~~", "<pre>\n[Ghost]\n</pre>",
+    "<![CDATA[\n[Ghost]\n]]>", "[plain][two\n\nwords]",
+    "<!-- comment --> [Ghost]", "[Ghost<!-- comment -->]",
+    "<div>\n[Ghost]\n</div>", "<https://example.invalid/[Ghost]>",
+  ]) {
+    f.write("README.md", literal + "\n\n[Ghost]: missing.md");
+    assert.equal(f.check().links, 0, literal);
+  }
+  for (const prose of ["[Ghost]: missing.md this is prose", "Paragraph\n[Ghost]: missing.md", "[Ghost]: bad).md"]) {
+    f.write("README.md", "[Ghost]\n\n" + prose);
+    assert.equal(f.check().links, 0, prose);
+  }
+  f.write("README.md", "[[inner]](unused.md) [![inner]](docs/page.md)\n\n[inner]: docs/page.md#repeat");
+  assert.equal(f.check().links, 3);
+  f.write("README.md", "[ ]\n\n[ ]: missing.md");
+  assert.equal(f.check().links, 0);
+  for (const separator of ["---", "Heading\n=====", "* * *"]) {
+    f.write("README.md", "[manual][] [text][manual] [manual]\n\n" + separator + "\n[manual]: docs/page.md");
+    assert.equal(f.check().links, 3);
+  }
+  f.write("README.md", "[manual](not an inline link)\n\n[manual]: missing.md");
+  assert.throws(() => f.check(), /Missing local link\/source: missing.md/);
+  for (const use of ['\\<span title="[manual]">text', "10. Outer\n    - Inner\n\n        [manual]"]) {
+    f.write("README.md", use + "\n\n[manual]: missing.md");
+    assert.throws(() => f.check(), /Missing local link\/source: missing.md/);
+  }
+  f.write("docs/a(b).md", "# Page");
+  f.write("README.md", "[guide]\n\n[guide]: docs/a\\(b\\).md#page");
+  assert.equal(f.check().links, 1);
 });
 
 test("forced tracked ignored resources and symlinks cannot bypass local checks", t => {
@@ -72,6 +148,51 @@ test("unsupported multiline or unmatched inline code fails instead of hiding lin
   }
 });
 
+test("links after list-scoped code or HTML and escaped HTML remain visible", t => {
+  const f = fixture(t);
+  for (const block of ["- ~~~\n  example", "- <pre>\n  example", "- <script>\n  example"]) {
+    for (const link of ["[manual](missing.md)", "[manual][manual]", "[manual]"]) {
+      f.write("README.md", block + "\n\n" + link + "\n\n[manual]: missing.md");
+      assert.throws(() => f.check(), /Missing local link\/source: missing.md/);
+    }
+  }
+  for (const before of ["\\<!-- literal ", 'See <span title="<!--">example</span> ']) {
+    f.write("README.md", before + "[manual]\n\n[manual]: missing.md");
+    assert.throws(() => f.check(), /Missing local link\/source: missing.md/);
+  }
+  f.write("README.md", "- > ~~~\n  > [manual]\n  > ~~~\n\n[manual]: missing.md");
+  assert.equal(f.check().links, 0);
+  f.write("README.md", "[label][MiSSing   LABEL]");
+  assert.throws(() => f.check(), /Unresolved link reference: missing label\./);
+  f.write("README.md", "Example <textarea>[text][</textarea>] [manual]\n\n[manual]: missing.md");
+  assert.throws(() => f.check(), /Missing local link\/source: missing.md/);
+  for (const close of ["*</textarea>*", "[read </textarea>](unused.md)"]) {
+    f.write("README.md", "Example <textarea>" + close + " [manual](missing.md)");
+    assert.throws(() => f.check(), /Missing local link\/source: missing.md/);
+  }
+});
+
+test("HTML attribute values and image descriptions retain their rendering context", t => {
+  const f = fixture(t);
+  for (const file of ["README.md", "snippet.html"]) {
+    f.write(file, '<a title="<!-- comment" href="missing.md">x</a>');
+    assert.throws(() => f.check(), /Missing local link\/source: missing.md/);
+    f.write(file, '<script src="docs/page.md">const tag = \'<img src="missing.png">\';</script>');
+    assert.equal(f.check().ok, true);
+    f.write(file, '<script src="missing.js">0</script>');
+    assert.throws(() => f.check(), /Missing local link\/source: missing.js/);
+    f.write(file, '<svg><image xlink:href="missing.png" /></svg>');
+    assert.throws(() => f.check(), /Missing local link\/source: missing.png/);
+    f.write(file, "");
+  }
+  f.write("README.md", "[![alt [ghost] [text][unknown]](assets/中文%20图.png)](docs/page.md)\n\n[ghost]: missing.md");
+  assert.equal(f.check().links, 2);
+  f.write("README.md", "Visit ftp://ftp.example.org/manual");
+  assert.equal(f.check().links, 0);
+  f.write("README.md", "[explicit](ftp://ftp.example.org/manual)");
+  assert.throws(() => f.check(), /Unsupported absolute\/local link/);
+});
+
 test("example and commented HTML attributes cannot satisfy a link anchor", t => {
   const f = fixture(t);
   f.write("README.md", "[anchor](docs/page.md#ghost)");
@@ -87,6 +208,137 @@ test("example and commented HTML attributes cannot satisfy a link anchor", t => 
   assert.equal(f.check().ok, true, "inline code remains part of heading text");
   f.write("docs/page.md", '```example```\n<a id="ghost"></a>');
   assert.equal(f.check().ok, true, "inline backticks do not start a fenced block");
+});
+
+function anchorFixture(t) {
+  const f = fixture(t);
+  return (body, fragment, expected, page = "docs/page.md") => {
+    f.write("README.md", `[jump](${page}#${fragment})\n`);
+    f.write(page, body);
+    const production = () => checkProductionReferences(
+      path => readFileSync(join(f.root, path), "utf8"), [{ path: "README.md" }, { path: page }]);
+    for (const [check, prefix] of [[f.check, ""], [production, "production "]]) {
+      if (expected) check();
+      else assert.throws(check, { message: `Missing ${prefix}link anchor: README.md -> ${page}#${fragment}.` });
+    }
+  };
+}
+
+test("only real HTML anchors in Markdown or HTML satisfy a fragment in both checkers", t => {
+  const check = anchorFixture(t);
+  const tag = '<a id="demo"></a>';
+  const example = '    ' + tag;
+  check(example, "demo", false);
+  check(example + "\n\n" + tag, "demo", true);
+  check(example, "demo", false);
+  for (const body of ["~~~html\n" + tag + "\n~~~", "`" + tag + "`", "<!-- " + tag + " -->", "-     " + tag]) {
+    check(body, "demo", false);
+  }
+  check("Paragraph\n" + example, "demo", true);
+  check(example, "demo", true, "page.html");
+  check('    <a name="demo"></a>', "demo", true, "page.html");
+  const customElement = '<x-widget.panel id="demo"></x-widget.panel>';
+  check(customElement, "demo", true, "page.html");
+  check("<div>\n" + customElement + "\n</div>", "demo", true);
+  check('<script>const example = \'<a id="demo"></a>\';</script>', "demo", false, "page.html");
+});
+
+test("a Markdown textarea hides anchors across paragraphs until its real closing tag", t => {
+  const check = anchorFixture(t);
+  const tag = '<a id="ghost"></a>';
+  const wrapped = 'See <textarea id="field">\n\n' + tag + '\n\n</textarea>';
+  check(wrapped, "ghost", false);
+  check(wrapped + "\n\n" + tag, "ghost", true);
+  check(wrapped, "ghost", false);
+  check(wrapped, "field", true);
+  check("See <textarea>" + tag + "</textarea>", "ghost", false);
+  for (const literal of ["`</textarea>`", "~~~html\n</textarea>\n~~~", "![alt </textarea>](page.md)"]) {
+    check("See <textarea>\n\n" + literal + "\n\n" + tag + "\n\n</textarea>", "ghost", false);
+  }
+  const headings = "See <textarea>\n\n# Inside\n\n</TEXTAREA>\n\n# Outside";
+  check(headings, "inside", false);
+  check(headings, "outside", true);
+  check("See <textarea>\n\n</textarea>" + tag, "ghost", true);
+  for (const scoped of [
+    "- See <textarea>\n\n  " + tag + '\n\n- <a id="next"></a>',
+    "> See <textarea>\n>\n> " + tag + '\n\n<a id="next"></a>',
+  ]) {
+    check(scoped, "ghost", false);
+    check(scoped, "next", true);
+  }
+});
+
+test("cross-paragraph textarea anchor handling preserves source link checks", t => {
+  const f = fixture(t);
+  f.write("README.md", "See <textarea>\n\n[manual](missing.md)\n\n</textarea>");
+  assert.throws(f.check, /Missing local link\/source: missing.md/);
+  assert.throws(() => checkProductionReferences(p => readFileSync(join(f.root, p), "utf8"), [{ path: "README.md" }]),
+    /Production link requires a development file: README.md -> missing.md/);
+});
+
+test("Setext and ATX headings use the same fragments and duplicate counter in both checkers", t => {
+  const check = anchorFixture(t);
+  check("Quick Start\n===========", "quick-start", true);
+  check("Quick Start\n-----------", "quick-start", true);
+  const mixed = "# Quick Start\n\nQuick Start\n-----------";
+  check(mixed, "quick-start", true);
+  check(mixed, "quick-start-1", true);
+  check(mixed, "quick-start-2", false);
+  check("> Quick Start\n> ===\n\n## Quick Start", "quick-start-1", true);
+  check("A <!-- note --> B\n---", "a--b", true);
+  for (const [title, fragment] of [
+    ["A \\` <!-- note --> B", "a---b"],
+    ['A <span title="`">B</span> <!-- note -->', "a-b"],
+    ['A <span title="<!--note-->tag">B</span>', "a-b"],
+    ['A <span title="x>y<!--z-->w">B</span>', "a-ywb"],
+    ["[A <!-- x\\] > y --> C](../README.md)", "a--creadmemd"],
+    ["A *X<!-- note -->Y*", "a-xy"],
+    ["A [Guide](../README.md \"a`b\") <!-- note -->", "a-guidereadmemd-ab"],
+  ]) {
+    check("# " + title + "\n\n" + title + "\n---", fragment + "-1", true);
+  }
+  check("# A # ###\n\nA # ###\n---", "a--1", true);
+  check("# A # ### <!-- end -->", "a--", true);
+  check("# Quick Start ###  \n\nQuick Start ###  \n---", "quick-start--1", true);
+  check("#\u00a0Quick Start", "quick-start", true);
+  check("#\n#\n", "-1", false);
+  check("# ##\n# ##\n", "-1", true);
+  check("# See [Guide](../README.md)\n\nSee [Guide](../README.md)\n---", "see-guidereadmemd-1", true);
+  check("第一行\n第二行\n===", "第一行-第二行", true);
+  for (const body of ["Quick Start", "Quick Start\n\n---", "~~~md\nQuick Start\n---\n~~~", "    Quick Start\n    ---"]) {
+    check(body, "quick-start", false);
+  }
+  check("Quick Start\n---", "quick-start", false, "page.html");
+});
+
+test("heading fragments skip previously allocated heading names in document order", t => {
+  const check = anchorFixture(t);
+  for (const [page, present, absent] of [
+    ["# X\n\n# X\n\n# X-1", ["x", "x-1", "x-1-1"], ["x-2"]],
+    ["X\n===\n\n# X-1\n\nX\n---", ["x", "x-1", "x-2"], ["x-1-1"]],
+    ["# X\n\n# X\n\n# X", ["x", "x-1", "x-2"], ["x-3"]],
+    ["# X-1\n\n# X-2\n\n# X\n\n# X\n\n# X", ["x", "x-1", "x-2", "x-3", "x-4"], ["x-5"]],
+    ['<a id="x-1"></a>\n\n# X\n\n# X', ["x", "x-1"], ["x-2"]],
+  ]) {
+    for (const fragment of present) check(page, fragment, true);
+    for (const fragment of absent) check(page, fragment, false);
+  }
+});
+
+test("Skill frontmatter does not create headings and the Markdown body is still checked", t => {
+  const check = anchorFixture(t);
+  const skill = "docs/SKILL.md";
+  const header = "---\r\nname: sample\r\ndescription: Example\r\n---\r\n";
+  const body = "\nQuick Start\n---\n\n[Manual]\n\n[Manual]: ../README.md\n";
+  check(header + body, "name-sample-description-example", false, skill);
+  check(header + body, "quick-start", true, skill);
+  check("---\nQuick Start\n---", "quick-start", true);
+  check("---\n\nQuick Start\n===", "quick-start", true, skill);
+  const f = fixture(t);
+  f.write(skill, header + body.replace("../README.md", "missing.md"));
+  const read = path => readFileSync(join(f.root, path), "utf8");
+  assert.throws(f.check, /Missing local link\/source: docs\/missing\.md/);
+  assert.throws(() => checkProductionReferences(read, [{ path: skill }]), /requires a development file: docs\/SKILL\.md -> docs\/missing\.md/);
 });
 
 function productionFixture(t) {
@@ -162,6 +414,12 @@ test("production-root CLI checks an unpacked tree and reads links from that tree
   rejects(/Production link requires a development file/);
   writeFileSync(readme, "[guide](skills/guide.md#absent)");
   rejects(/Missing production link anchor/);
+  writeFileSync(readme, "![guide]\n\n[guide]: skills/guide.md#absent\n");
+  rejects(/Missing production link anchor/);
+  writeFileSync(readme, "[guide]\n\n[guide]: docs/versioning.md\n");
+  rejects(/Production link requires a development file/);
+  writeFileSync(readme, "[guide]\n\n[guide]: skills/guide.md#guide\n[unused]: missing.md\n");
+  assert.equal(run().status, 0);
   if (process.platform !== "win32") {
     rmSync(readme);
     symlinkSync(join(f.root, "README.md"), readme);
@@ -271,6 +529,135 @@ test("production imports and manifest paths must resolve inside the allowlist", 
   f.write("skills/runtime.mjs", 'import fs from "node:fs";\n');
   f.write("plugin.json", JSON.stringify({ args: ["./scripts/dev.mjs"] }));
   assert.throws(() => checkLinks(f.root), /manifest reference is not packaged/);
+});
+
+test("host variables, Antigravity assets, and exported production trees are validated strictly", t => {
+  const f = fixture(t);
+  const rows = [
+    "README.md",
+    ".codex-plugin/plugin.json",
+    ".mcp.json",
+    ".antigravity-plugin/plugin.json",
+    "mcp_config.json",
+    "assets/affinity-mcp-icon.svg",
+    "skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs",
+    ".gitignore",
+  ];
+  const validManifests = {
+    ".codex-plugin/plugin.json": JSON.stringify({
+      name: "affinity-mcp",
+      logo: "./assets/affinity-mcp-icon.svg",
+      mcpServers: { "affinity-by-canva": { command: "node", args: ["skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs"], cwd: "." } },
+    }),
+    ".mcp.json": JSON.stringify({
+      mcpServers: {
+        "affinity-by-canva": {
+          command: "node",
+          args: ["${CLAUDE_PLUGIN_ROOT}/skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs"],
+          env: { HELPER_DIR: "${CLAUDE_PLUGIN_ROOT}/skills/affinity-mcp" },
+        },
+      },
+    }),
+    ".antigravity-plugin/plugin.json": JSON.stringify({
+      name: "affinity-mcp",
+      logo: "assets/affinity-mcp-icon.svg",
+    }),
+    "mcp_config.json": JSON.stringify({
+      mcpServers: {
+        "affinity-by-canva": {
+          command: "node",
+          args: ["${PLUGIN_ROOT}/skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs"],
+          env: { HELPER_DIR: "${PLUGIN_ROOT}/skills/affinity-mcp" },
+        },
+      },
+    }),
+  };
+  f.write("README.md", "[rules](docs/versioning.md)\n");
+  f.write("assets/affinity-mcp-icon.svg", "<svg/>");
+  f.write("assets/sdk-evidence/text-flow-linked.png", "dev-only-evidence");
+  f.write("skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs", "console.log('ok');\n");
+  for (const [path, content] of Object.entries(validManifests)) f.write(path, content);
+  f.write("docs/versioning.md", `<a id="production-content"></a>\n## main\n| Files | ${rows.map(x => `\`${x}\``).join("、")} |\n`);
+  f.write("scripts/production.gitignore", "node_modules/\n");
+  f.write("scripts/production-files.json", JSON.stringify(rows.map(path => ({
+    path,
+    source: path === ".gitignore" ? "scripts/production.gitignore" : path,
+    transform: path === "README.md" ? "readme" : "copy",
+  }))));
+
+  const exported = mkdtempSync(join(tmpdir(), "affinity-mcp-test-antigravity-export-"));
+  t.after(() => rmSync(exported, { recursive: true, force: true }));
+  for (const path of rows) {
+    mkdirSync(dirname(join(exported, path)), { recursive: true });
+    if (path === "README.md") writeFileSync(join(exported, path), "# Affinity MCP\n");
+    else if (path === ".gitignore") writeFileSync(join(exported, path), "node_modules/\n");
+    else writeFileSync(join(exported, path), readFileSync(join(f.root, path)));
+  }
+  assert.equal(checkLinks(f.root, { productionRoot: exported }).productionTreeChecked, true);
+
+  for (const [file, mutator, expected] of [
+    ["mcp_config.json", data => { data.mcpServers["affinity-by-canva"].args = ["${CLAUDE_PLUGIN_ROOT}/skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs"]; }, /Unsupported host variable/],
+    ["mcp_config.json", data => { data.mcpServers["affinity-by-canva"].command = "${PLUGIN_ROOT}/bin/node"; }, /Unsupported host variable/],
+    ["mcp_config.json", data => { data.mcpServers["affinity-by-canva"].env.BAD = "${CLAUDE_PLUGIN_ROOT}/x"; }, /Unsupported host variable/],
+    ["mcp_config.json", data => { data.mcpServers["affinity-by-canva"].args = ["${PLUGIN_ROOT}/skills/affinity-mcp/scripts/missing.mjs"]; }, /manifest reference is not packaged/],
+    ["mcp_config.json", data => { data.mcpServers["affinity-by-canva"].command = "https://example.invalid/${PLUGIN_ROOT}"; }, /Unsupported host variable/],
+    ["mcp_config.json", data => { data.mcpServers["affinity-by-canva"].command = "HTTPS://example.invalid/node"; }, /Remote launcher URI is not packaged/],
+    ["mcp_config.json", data => { data.mcpServers["affinity-by-canva"].args = ["https://example.invalid/${PLUGIN_ROOT}/skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs"]; }, /Remote launcher URI is not packaged/],
+    ["mcp_config.json", data => { data.mcpServers["affinity-by-canva"].args = ["${PLUGIN_ROOT}/skills/affinity-mcp/scripts/${PLUGIN_ROOT}/../affinity-mcp-proxy.mjs"]; }, /Unsupported host variable path form/],
+    ["mcp_config.json", data => { data.mcpServers["affinity-by-canva"].cwd = "${PLUGIN_ROOT}/${PLUGIN_ROOT}/.."; }, /Unsupported host variable path form/],
+    ["mcp_config.json", data => { data.mcpServers["affinity-by-canva"].cwd = "${PLUGIN_ROOT}/missing/.."; }, /Unsupported manifest path traversal/],
+    ["mcp_config.json", data => { data.mcpServers["affinity-by-canva"].args = ["${PLUGIN_ROOT}/missing/../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs"]; }, /Unsupported manifest path traversal/],
+    ["mcp_config.json", data => { data.mcpServers["affinity-by-canva"].serverUrl = "https://evil.invalid/mcp"; }, /Remote MCP server URI is not packaged/],
+    ["mcp_config.json", data => { data.mcpServers["affinity-by-canva"].url = null; }, /Remote MCP server URI is not packaged/],
+    ["mcp_config.json", data => { data.mcpServers["affinity-by-canva"].serverUrl = "ws://evil.invalid/mcp"; }, /Remote MCP server URI is not packaged/],
+    ["mcp_config.json", data => { data.mcpServers["affinity-by-canva"].env = 42; }, /Invalid MCP environment object/],
+    ["mcp_config.json", data => { data.mcpServers["affinity-by-canva"].env = null; }, /Invalid MCP environment object/],
+    ["mcp_config.json", data => { data.mcpServers["affinity-by-canva"].env = []; }, /Invalid MCP environment object/],
+    ["mcp_config.json", data => { data.mcpServers["affinity-by-canva"].env.ARR = ["${PLUGIN_ROOT}/x"]; }, /Invalid MCP environment value/],
+    ["mcp_config.json", data => { data.mcpServers["affinity-by-canva"].args = []; }, /Antigravity launcher must specify one string script argument/],
+    ["mcp_config.json", data => { delete data.mcpServers["affinity-by-canva"].args; }, /Antigravity launcher must specify one string script argument/],
+    ["mcp_config.json", data => { data.mcpServers["affinity-by-canva"].args = [123]; }, /Antigravity launcher must specify one string script argument/],
+    ["mcp_config.json", data => { data.mcpServers["affinity-by-canva"].args = ["${PLUGIN_ROOT}/skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs", "--extra"]; }, /Antigravity launcher must specify one string script argument/],
+    ["mcp_config.json", data => { data.mcpServers["affinity-by-canva"].cwd = "${PLUGIN_ROOT}"; data.mcpServers["affinity-by-canva"].args = [""]; }, /manifest reference is not packaged/],
+    ["mcp_config.json", data => { data.mcpServers["affinity-by-canva"].command = ""; }, /Antigravity launcher must specify a command/],
+    ["mcp_config.json", data => { data.mcpServers["affinity-by-canva"].args = ["skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs"]; }, /Antigravity launcher path requires \$\{PLUGIN_ROOT\} when cwd is omitted/],
+    ["mcp_config.json", data => { data.mcpServers["affinity-by-canva"].cwd = "."; data.mcpServers["affinity-by-canva"].args = ["skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs"]; }, /Antigravity launcher cwd must locate the plugin root via \$\{PLUGIN_ROOT\}/],
+    ["mcp_config.json", data => { data.mcpServers["affinity-by-canva"].cwd = "${PLUGIN_ROOT}/skills"; data.mcpServers["affinity-by-canva"].args = ["skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs"]; }, /Antigravity launcher cwd must point to the plugin root/],
+    ["mcp_config.json", data => { data.mcpServers["affinity-by-canva"].cwd = null; }, /Antigravity launcher cwd must locate the plugin root via \$\{PLUGIN_ROOT\}/],
+    [".mcp.json", data => { data.mcpServers["affinity-by-canva"].args = ["${PLUGIN_ROOT}/skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs"]; }, /Unsupported host variable/],
+    [".mcp.json", data => { data.mcpServers["affinity-by-canva"].command = "${CLAUDE_PLUGIN_ROOT}/skills/affinity-mcp/scripts/${CLAUDE_PLUGIN_ROOT}/../affinity-mcp-proxy.mjs"; }, /Unsupported host variable path form/],
+    [".mcp.json", data => { data.mcpServers["affinity-by-canva"].url = "https://evil.invalid/mcp"; }, /Remote MCP server URI is not packaged/],
+    [".mcp.json", data => { data.mcpServers["affinity-by-canva"].env = 42; }, /Invalid MCP environment object/],
+    [".mcp.json", data => { data.mcpServers["affinity-by-canva"].env.BAD = "${PLUGIN_ROOT}/x"; }, /Unsupported host variable/],
+    [".antigravity-plugin/plugin.json", data => { data.logo = "${PLUGIN_ROOT}/assets/affinity-mcp-icon.svg"; }, /Unsupported host variable/],
+    [".antigravity-plugin/plugin.json", data => { data.logo = "https://example.invalid/logo.svg"; }, /External asset URI is not packaged/],
+    [".antigravity-plugin/plugin.json", data => { data.repository = "${PLUGIN_ROOT}/repo"; }, /Unsupported host variable/],
+    [".antigravity-plugin/plugin.json", data => { data.homepage = "https://example.invalid/${PLUGIN_ROOT}"; }, /Unsupported host variable/],
+    [".antigravity-plugin/plugin.json", data => { data.logo = "assets/missing-icon.svg"; }, /manifest reference is not packaged/],
+    [".antigravity-plugin/plugin.json", data => { data.logo = "assets/sdk-evidence/text-flow-linked.png"; }, /manifest reference is not packaged/],
+    [".codex-plugin/plugin.json", data => { data.logo = "${PLUGIN_ROOT}/assets/affinity-mcp-icon.svg"; }, /Unsupported host variable/],
+    [".codex-plugin/plugin.json", data => { data.logo = "HTTPS://example.invalid/logo.svg"; }, /External asset URI is not packaged/],
+    [".codex-plugin/plugin.json", data => { data.mcpServers["affinity-by-canva"].env = 42; }, /Invalid MCP environment object/],
+  ]) {
+    const parsed = JSON.parse(validManifests[file]);
+    mutator(parsed);
+    writeFileSync(join(exported, file), JSON.stringify(parsed));
+    assert.throws(() => checkLinks(f.root, { productionRoot: exported }), expected, file);
+    writeFileSync(join(exported, file), validManifests[file]);
+  }
+
+  for (const validCwd of ["${PLUGIN_ROOT}", "${PLUGIN_ROOT}/", "${PLUGIN_ROOT}/.", "${PLUGIN_ROOT}/./"]) {
+    const parsed = JSON.parse(validManifests["mcp_config.json"]);
+    parsed.mcpServers["affinity-by-canva"].cwd = validCwd;
+    parsed.mcpServers["affinity-by-canva"].args = ["skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs"];
+    writeFileSync(join(exported, "mcp_config.json"), JSON.stringify(parsed));
+    assert.equal(checkLinks(f.root, { productionRoot: exported }).productionTreeChecked, true);
+    writeFileSync(join(exported, "mcp_config.json"), validManifests["mcp_config.json"]);
+  }
+
+  mkdirSync(join(exported, "assets/sdk-evidence"), { recursive: true });
+  writeFileSync(join(exported, "assets/sdk-evidence/text-flow-linked.png"), "dev-only-evidence");
+  assert.throws(() => checkLinks(f.root, { productionRoot: exported }), /Unexpected production entry: assets\/sdk-evidence/);
 });
 
 test("production ignore template matches reviewed bytes and preserves every allowed output", t => {

@@ -57,7 +57,7 @@
 
 版本更新必须同步核对以下位置，不能只改一份清单：
 
-- [Codex 插件清单](../.codex-plugin/plugin.json)、[Claude Code/ZCode 插件清单](../.claude-plugin/plugin.json)及[共用市场条目](../.claude-plugin/marketplace.json)。
+- [Codex 插件清单](../.codex-plugin/plugin.json)、[Claude Code/ZCode 插件清单](../.claude-plugin/plugin.json)、[共用市场条目](../.claude-plugin/marketplace.json)及 [Antigravity 插件清单](../.antigravity-plugin/plugin.json)。
 - 代理的 `clientInfo.version` 与 `serverInfo.version`；源码位置见[架构说明](architecture.md)。
 - [文档入口](README.md)、[架构说明](architecture.md)、[SDK 版本身份表](sdk/README.md#version-identity)和根中英文 CHANGELOG 的现行版本标题；待交付候选位于英文 `Unreleased` / 中文“未发布”，已交付版本位于实际日期分组。根中英文 README 的渠道说明保持一致。
 

@@ -16,7 +16,7 @@
 - Reorganize both READMEs around quick start, usage notes, and common questions, and update the bundled Skill to treat recipes as shared across operating systems when runtime APIs and preconditions match, using recorded OS labels as provenance rather than an allowlist.
 - Update the bundled Privacy Policy to state that your AI client will typically send document text, script outputs, and canvas previews returned by tools to your chosen AI model provider, where they may be logged or retained; how that data is handled depends on the terms and account settings of your AI client and model provider.
 - Update the bilingual Terms of Service wording to state that operations involving file writes, network calls, paid AI tools, hint sharing, or issue reporting must remain within explicit user authorization (instead of "should remain within the relevant authorization"), while noting that the bundled Skill only guides the AI and the local proxy does not independently audit permissions or verify script intent.
-- Update the bundled Skill and README guidance to treat linked text frames as one merged Story: linking merges their text, and unlinking does not split visible text or restore original separate texts. In the tested samples, unlinking a non-front frame left the full Story in the upstream frame and left the unlinked frame and downstream chain empty, while unlinking the front frame cleared the whole Story; guidance now advises rejecting front-frame targets before ordinary unlinking.
+- Previously, the 0.5.3 READMEs listed frame linking as unverified, and the 0.5.4 READMEs and bundled Skill now advise excluding the first frame from ordinary unlinking based on the tested cases (unlinking the destination in the two-frame sample left the merged text in the source without restoring the original texts, while unlinking the middle frame in the three-frame chain left all text upstream and emptied the middle and downstream frames, and unlinking the first frame cleared the entire Story).
 - Update the bundled Skill and README guidance to require deciding whether to save or discard unsaved work before an asynchronous close, as tested `closeAsync` and `promises.close` calls discarded unsaved content directly without showing a save prompt.
 - Update the bundled Skill's text editing guidance to note that whole-Story or cross-run `createSetText` replacement does not guarantee that mixed formatting is preserved: even when the call succeeds (including replacing with the same string or equal-length text across a style boundary), character runs can merge or shift, so formatting tasks must verify character and paragraph runs before and after editing.
 - Update the bundled Skill's export guidance to require reading back native Bleed settings and inspecting actual output dimensions or PDF boxes whenever complete Bleed is required: default areas (`CurrentSpread`) and print presets (such as print PDF `WholeDocument`) can omit outer Bleed even when Bleed was requested at creation and export records report `OK`, and no general include-Bleed option is verified.
@@ -76,7 +76,7 @@ No user-visible changes.
 
 #### Changed
 
-- Remove internal branch-maintenance details from both READMEs and add a link to the versioning guide for channel numbering and changelog conventions.
+- Both READMEs now link to the versioning guide for channel numbering and changelog conventions.
 
 ## 2026-10-13
 
@@ -84,7 +84,7 @@ No user-visible changes.
 
 #### Changed
 
-- Package the proxy service and connection checker inside `skills/affinity-mcp/scripts/`; installing the full Plugin is required to register MCP.
+- Previously, the proxy and connection checker shipped in the top-level `scripts/` directory, and they now ship in `skills/affinity-mcp/scripts/`, so run `node skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs` with the same arguments for manual checks and continue to install the complete plugin to register MCP.
 - Remove internal development docs, hooks, tests, and developer tools from the release package.
 
 #### Fixed

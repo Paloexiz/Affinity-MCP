@@ -22,7 +22,8 @@ English | [简体中文](CHANGELOG.zh-cn.md)
 #### Changed
 
 - Shortened the Codex plugin subtitle and darkened its green accent for better contrast on white.
-- Tightened the connection smoke test (`affinity-mcp-smoke.mjs`) to reject disabled plugin or server configs (`disabled: true` and non-boolean values), local launchers mixed with remote `url`/`serverUrl` fields, and invalid launcher `type` or `enabled` values (no longer treating `""`, `null`, `false`, or `0` `type` values as omitted).
+- Previously, the connection checker could accept disabled or malformed configurations, and it now rejects a plugin or server whose `disabled` flag is true or non-boolean, a local launcher with a remote `url` or `serverUrl`, and any explicit `type` other than `"stdio"` or `enabled` other than `true`.
+- Previously, the connection checker resolved the proxy script path before checking the installation layout, and it now rejects script arguments containing a `..` path segment even when the path resolves to the bundled proxy.
 
 #### Fixed
 
@@ -35,12 +36,12 @@ English | [简体中文](CHANGELOG.zh-cn.md)
 
 #### Added
 
-- Added bundled Skill recipes with bounded sample limits for reading text-flow overflow states, toggling frame `hideOverflow`, shrinking or sequentially resizing an unlinked, unrotated, unsheared, fixed-width single text frame to known heights, and vetting candidate bottom-tightening heights. The samples returned `None=1`, `Safe=2` and `Warn=3`. `Unknown=0` appeared only in the enum definition.
+- The bundled Skill adds recipes for reading text-flow overflow and toggling `hideOverflow`, and explains how to shrink an unlinked, unrotated, unsheared, fixed-width frame to a known height, resize it successively, or check a proposed bottom edge.
 
 #### Changed
 
-- Set a 30-second host timeout for all tool calls in Codex, Claude Code, and ZCode. ZCode also applies separate 30-second timeouts to connection and initial tool discovery.
-- Updated the bundled Skill's text layout and overflow guidance to check `textFlow.getOverflowInfo().state` rather than relying on `storyRange`, `canHideOverflow`, `overflow.position`, glyph bounds, or identical renders alone, and to stop accepting a candidate frame height when `Safe`, `Warn`, `Unknown`, readback failure, or an already-overflowing baseline occurs. In the trailing-empty-paragraph sample, the baseline returned `None` and the candidate returned `Safe` with identical rendered pixels.
+- Previously, the bundled configuration set a 60-second timeout for ZCode and no explicit tool-call timeout for Codex or Claude Code, and it now sets a 30-second limit per call to this plugin on all three hosts, with separate 30-second limits for ZCode connection and initial tool discovery.
+- Previously, the bundled Skill called for checking the last visible line and clipping in an unlinked frame, and it now also requires reading `textFlow.getOverflowInfo().state` and rejecting a proposed height if the baseline already overflows, the state cannot be read, or the candidate returns `Safe`, `Warn`, or `Unknown`, even when the ink bounds or render appear unchanged.
 - Clarified in the bundled Skill and both READMEs that no general automatic-height SDK command is verified, and noted in the bundled Skill that frame insets, first-baseline advance, columns, and per-line layout rectangles remain unavailable in the inspected SDK interfaces.
 
 ## 2026-12-01
@@ -53,8 +54,8 @@ English | [简体中文](CHANGELOG.zh-cn.md)
 
 #### Changed
 
-- The streamlined Skill entry now groups references by task and links directly to the text and typography guide.
-- After text creation or editing, the Skill now assesses adjustable widths and heights within their constraints by default. It reports wording and formatting, visible layout and overflow, and dimension fit separately. An existing frame may receive only the wording change when its size must stay fixed or a reliable target size or verified resize procedure is unavailable.
+- The bundled Skill now groups references by task and links directly to the text and typography guide.
+- Previously, the bundled Skill called for checking container constraints after creating or editing text, and its guidance now asks the agent to classify width and height separately, assess adjustable dimensions, and report wording and formatting, visible layout and overflow, and dimension fit separately, allowing a wording-only result when dimensions are fixed or a reliable target size or verified resize method is unavailable.
 
 ### 0.5.5-dev.5
 
@@ -101,6 +102,7 @@ English | [简体中文](CHANGELOG.zh-cn.md)
 #### Fixed
 
 - When a client sent a valid `notifications/cancelled` notification while a `tools/call` was still waiting for a connection, the call could still be submitted. Now the proxy prevents that call from being submitted while keeping other calls and the shared connection active; calls already attempted may still run and are not rolled back.
+- If a client reused a request ID while the first `tools/call` was still waiting for a connection, both calls could proceed. The proxy now rejects the second call with `-32600`.
 
 ## 2026-10-27
 
@@ -118,7 +120,7 @@ English | [简体中文](CHANGELOG.zh-cn.md)
 - Reorganize both READMEs around quick start, usage notes, and common questions, and update the bundled Skill to treat recipes as shared across operating systems when runtime APIs and preconditions match, using recorded OS labels as provenance rather than an allowlist.
 - Update the bundled Privacy Policy to state that your AI client will typically send document text, script outputs, and canvas previews returned by tools to your chosen AI model provider, where they may be logged or retained; how that data is handled depends on the terms and account settings of your AI client and model provider.
 - Update the bilingual Terms of Service wording to state that operations involving file writes, network calls, paid AI tools, hint sharing, or issue reporting must remain within explicit user authorization (instead of "should remain within the relevant authorization"), while noting that the bundled Skill only guides the AI and the local proxy does not independently audit permissions or verify script intent.
-- Update the bundled Skill and README guidance to treat linked text frames as one merged Story: linking merges their text, and unlinking does not split visible text or restore original separate texts. In the tested samples, unlinking a non-front frame left the full Story in the upstream frame and left the unlinked frame and downstream chain empty, while unlinking the front frame cleared the whole Story; guidance now advises rejecting front-frame targets before ordinary unlinking.
+- Previously, the 0.5.3 READMEs listed frame linking as unverified, and the 0.5.4 READMEs and bundled Skill now advise excluding the first frame from ordinary unlinking based on the tested cases (unlinking the destination in the two-frame sample left the merged text in the source without restoring the original texts, while unlinking the middle frame in the three-frame chain left all text upstream and emptied the middle and downstream frames, and unlinking the first frame cleared the entire Story).
 - Update the bundled Skill and README guidance to require deciding whether to save or discard unsaved work before an asynchronous close, as tested `closeAsync` and `promises.close` calls discarded unsaved content directly without showing a save prompt.
 - Update the bundled Skill's text editing guidance to note that whole-Story or cross-run `createSetText` replacement does not guarantee that mixed formatting is preserved: even when the call succeeds (including replacing with the same string or equal-length text across a style boundary), character runs can merge or shift, so formatting tasks must verify character and paragraph runs before and after editing.
 - Update the bundled Skill's export guidance to require reading back native Bleed settings and inspecting actual output dimensions or PDF boxes whenever complete Bleed is required: default areas (`CurrentSpread`) and print presets (such as print PDF `WholeDocument`) can omit outer Bleed even when Bleed was requested at creation and export records report `OK`, and no general include-Bleed option is verified.
@@ -167,7 +169,7 @@ No user-visible changes.
 
 #### Changed
 
-- Update the bundled Skill's linked-text guidance to advise rejecting front-frame targets before ordinary unlinking, because a tested front-frame unlink cleared the entire Story; in the tested middle-frame unlink, the full Story remained in the upstream frame while the unlinked frame and downstream chain became empty.
+- Previously, the bundled Skill described unlinking the destination in a two-frame sample, and it now calls for excluding the first frame from ordinary unlinking because, in the tested three-frame chain, unlinking the first frame cleared the entire Story while unlinking the middle frame left all text upstream and emptied the middle and downstream frames.
 - Update the bundled Skill's text editing guidance to note that whole-Story or cross-run `createSetText` replacement does not guarantee that mixed formatting is preserved: even when the call succeeds (including replacing with the same string or equal-length text across a style boundary), character runs can merge or shift, so formatting tasks must verify character and paragraph runs before and after editing.
 - Update the bundled Skill's export guidance to require reading back native Bleed settings and inspecting actual output dimensions or PDF boxes whenever complete Bleed is required: default areas (`CurrentSpread`) and print presets (such as print PDF `WholeDocument`) can omit outer Bleed even when Bleed was requested at creation and export records report `OK`, and no general include-Bleed option is verified.
 - Update the bundled Skill's packaging guidance with an offline fidelity verification requirement for linked images: in a separate `PackageResourcesPolicy.IncludeImages` sample, reopening a package via `Document.load` after the linked source image became unavailable (such as being renamed, moved, or removed) kept text, geometry, and resource metadata intact while the exported image region degraded; verify actual original files and an offline render before portable delivery, and do not delete source files still in use.
@@ -251,7 +253,7 @@ No user-visible changes.
 
 #### Changed
 
-- Remove internal branch-maintenance details from both READMEs and add a link to the versioning guide for channel numbering and changelog conventions.
+- Both READMEs now link to the versioning guide for channel numbering and changelog conventions.
 
 ## 2026-10-14
 
@@ -265,7 +267,7 @@ No user-visible changes.
 
 #### Changed
 
-- Package the proxy service and connection checker inside `skills/affinity-mcp/scripts/`; installing the full Plugin is required to register MCP.
+- Previously, the proxy and connection checker shipped in the top-level `scripts/` directory, and they now ship in `skills/affinity-mcp/scripts/`, so run `node skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs` with the same arguments for manual checks and continue to install the complete plugin to register MCP.
 - Remove internal development docs, hooks, tests, and developer tools from the release package.
 
 #### Fixed
@@ -278,7 +280,7 @@ No user-visible changes.
 
 #### Changed
 
-- Move the proxy service and connection checker into `skills/affinity-mcp/scripts/`; installing the full Plugin is required to register MCP.
+- Previously, the proxy and connection checker shipped in the top-level `scripts/` directory, and they now ship in `skills/affinity-mcp/scripts/`, so run `node skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs` with the same arguments for manual checks and continue to install the complete plugin to register MCP.
 
 #### Fixed
 

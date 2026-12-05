@@ -1,18 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { constants as osConstants } from 'node:os';
+import { constants as osConstants, tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 // Repository maintenance only. Never read transcripts or change project documents.
-const STATE_DIR = '.scratch/docs-hooks';
-const BOOTSTRAP = ['docs/README.md', 'docs/agents/domain.md', 'docs/maintaining.md', 'docs/architecture.md', 'docs/sdk/README.md', 'docs/hooks.md'];
 const MAX_FILE = 8 * 1024 * 1024;
 const hash = value => createHash('sha256').update(value).digest('hex');
-const fingerprint = value => hash(JSON.stringify(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))));
 const ignored = name => /(^|\/)(?:\.git|\.scratch|\.serena|node_modules)(\/|$)/.test(name);
-const isDocument = name => name.startsWith('docs/') || /\.(?:md|mdx|rst|txt)$/i.test(name) || /^(?:LICENSE|NOTICE)(?:\.|$)/.test(name);
 const inside = (root, target) => { const rel = path.relative(root, target); return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel); };
 
 class HookDiagnostic extends Error {
@@ -41,7 +36,7 @@ function readBytes(root, name) {
   return fs.readFileSync(target);
 }
 
-function docFiles(root) {
+function publicFiles(root) {
   const files = [];
   function walk(name) {
     const stat = fs.lstatSync(path.join(root, name), { throwIfNoEntry: false });
@@ -52,33 +47,18 @@ function docFiles(root) {
     } else files.push({ name });
   }
   walk('docs');
+  if (fs.lstatSync(path.join(root, 'skills'), { throwIfNoEntry: false })?.isSymbolicLink()) files.push({ name: 'skills', issue: 'symbolic-link' });
+  else walk('skills/affinity-mcp');
+  for (const name of fs.readdirSync(root).sort()) {
+    if (/^(?:CHANGELOG|README|PRIVACY|TERMS).*\.md$/.test(name)) walk(name);
+  }
   return files;
-}
-
-export function snapshot(root) {
-  let tracked;
-  try {
-    tracked = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
-      cwd: root, encoding: 'utf8', timeout: 4000, maxBuffer: 4 * 1024 * 1024, windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    }).split('\0').filter(Boolean);
-  } catch {
-    throw new HookDiagnostic('Git file inventory failed; check Git access/configuration locally. Raw output was suppressed.');
-  }
-  const sources = {};
-  for (const name of [...new Set(tracked)].sort()) {
-    if (ignored(name) || isDocument(name) || !fs.existsSync(path.join(root, name))) continue;
-    sources[name] = hash(readBytes(root, name));
-  }
-  const docs = {};
-  for (const { name, issue } of docFiles(root)) docs[name] = issue || hash(readBytes(root, name));
-  return { sources, docs };
 }
 
 // ponytail: regex detects identifiers only; semantic privacy review remains an Agent responsibility.
 const PRIVACY_RULES = [
-  ['absolute-machine-path', /(?:\b[A-Za-z]:[\\/]|\/(?:Users|home)\/|~[\\/]\.(?:codex|zcode|claude|gemini)[\\/])/],
-  ['session-identifier', /\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b|\b(?:sess_|part_|rollout-\d{4}|call_[A-Za-z0-9]{12})/i],
+  ['absolute-machine-path', /(?:\b[A-Za-z]:[\\/]|\/(?:Users|home|Volumes)\/|\/var\/folders\/|~[\\/]\.(?:codex|zcode|claude|gemini)[\\/])/],
+  ['session-identifier', /\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b|\b(?:sess_|thr_[A-Za-z0-9]|part_|rollout-\d{4}|call_[A-Za-z0-9]{12})/i],
   ['private-key', /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----|\bAKIA[0-9A-Z]{16}\b|\bsk-[a-zA-Z0-9_-]{24,}\b/],
   ['email', /\b[A-Z0-9._%+-]+@(?!example\.(?:com|org|net)\b|[^\s@]+\.invalid\b)[A-Z0-9.-]+\.[A-Z]{2,}\b/i],
   ['phone', /(?:^|[^\d])(?:1[3-9]\d{9}|\+\d(?:[ -]?\d){10,14})(?!\d)/],
@@ -123,156 +103,144 @@ function privateEvidenceReference(line) {
 
 export function privacyFindings(root) {
   const found = [];
-  for (const { name, issue } of docFiles(root)) {
-    if (issue) { found.push({ file: name, line: 1, rule: issue }); continue; }
-    if (!/\.(?:md|mdx|txt|json|ya?ml|toml|csv)$/i.test(name)) {
-      found.push({ file: name, line: 1, rule: 'unreviewed-document-format' }); continue;
+  for (const { name, issue } of publicFiles(root)) {
+    const privateName = PRIVACY_RULES.some(([, pattern]) => pattern.test(name)) || privateEvidenceReference(name) || /[\r\n]/.test(name);
+    const file = privateName ? '[redacted filename]' : name;
+    if (privateName) found.push({ file, line: 1, rule: 'private-filename' });
+    if (issue) { found.push({ file, line: 1, rule: issue }); continue; }
+    if (name.startsWith('docs/') && !/\.(?:md|mdx|txt|json|ya?ml|toml|csv)$/i.test(name)) {
+      found.push({ file, line: 1, rule: 'unreviewed-document-format' }); continue;
     }
     let content;
     try { content = new TextDecoder('utf-8', { fatal: true }).decode(readBytes(root, name)); }
-    catch { found.push({ file: name, line: 1, rule: 'unreadable-document' }); continue; }
+    catch { found.push({ file, line: 1, rule: 'unreadable-document' }); continue; }
     for (const [i, line] of content.split(/\r?\n/).entries()) {
-      if (privateEvidenceReference(line)) found.push({ file: name, line: i + 1, rule: 'private-evidence-link' });
-      for (const [rule, pattern] of PRIVACY_RULES) if (pattern.test(line)) found.push({ file: name, line: i + 1, rule });
+      if (privateEvidenceReference(line)) found.push({ file, line: i + 1, rule: 'private-evidence-link' });
+      // Only the literal, public installation example is exempt from the home-path rule.
+      const pathText = /^README(?:\.zh-cn)?\.md$/.test(name) ? line.replaceAll('`~/.gemini/config/plugins/affinity-mcp/`', '') : line;
+      for (const [rule, pattern] of PRIVACY_RULES) {
+        if (pattern.test(rule === 'absolute-machine-path' ? pathText : line)) found.push({ file, line: i + 1, rule });
+      }
     }
   }
   return found;
 }
 
-const changes = (before, after) => [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(name => before[name] !== after[name]).sort();
-export function relatedDocs(name) {
-  if (name.startsWith('.codex/') || /^scripts\/docs-hooks/.test(name)) return ['docs/hooks.md'];
-  if (['skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs', 'skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs'].includes(name)) return ['docs/architecture.md'];
-  if (name.startsWith('skills/')) return ['docs/sdk/README.md', 'docs/sdk/verification.md'];
+const readIndex = [
+  '先读 AGENTS.md、docs/README.md 和 docs/maintaining.md。了解领域边界读 docs/agents/domain.md，改代理或连接行为读 docs/architecture.md。',
+  '核对 SDK 证据读 docs/sdk/README.md，修改随包操作指引读 skills/affinity-mcp/SKILL.md。',
+  '改版本声明前读 docs/versioning.md。编辑双语 CHANGELOG 前必读 docs/changelog.md 写作口径，对照本批实际 diff 检查分类、前后差异和覆盖度，不要只模仿顶部近邻条目。',
+  '改项目 hooks 前读 docs/hooks.md 和 OpenAI 官方 Codex Hooks 文档。',
+].join('\n');
+const skill = 'skills/affinity-mcp/';
+const proxy = skill + 'scripts/affinity-mcp-proxy.mjs';
+const marketplace = '.claude-plugin/marketplace.json';
+const versionFiles = new Set([proxy, marketplace, '.codex-plugin/plugin.json', '.claude-plugin/plugin.json', '.antigravity-plugin/plugin.json']);
+const fullLog = /^CHANGELOG(?:\.zh-cn)?\.md$/;
+const releaseLog = /^CHANGELOG\.release(?:\.[^/]+)?\.md$/;
+const sent = (hookEventName, additionalContext) => ({ hookSpecificOutput: { hookEventName, additionalContext } });
+
+function maintenanceDocs(name) {
+  if (name.startsWith('.codex/') || name.startsWith('scripts/docs-hooks')) return ['docs/hooks.md'];
+  if (name === proxy || name === skill + 'scripts/affinity-mcp-smoke.mjs') return ['docs/architecture.md'];
+  if (name.startsWith(skill)) return ['docs/sdk/README.md', 'docs/sdk/verification.md'];
   if (name === '.gitignore' || name === '.gitattributes') return ['docs/maintaining.md'];
+  if (name.startsWith('docs/') || /\.(?:md|mdx|rst|txt)$/i.test(name) || /^(?:LICENSE|NOTICE)(?:\.|$)/.test(name)) return [];
   return ['docs/architecture.md'];
 }
 
-function stateFolder(root) {
-  const dir = path.join(root, STATE_DIR);
-  // Check each existing parent before creating anything, including a symlinked .scratch.
-  for (const name of ['.scratch', STATE_DIR]) {
-    const target = path.join(root, name);
-    if (fs.existsSync(target) && !inside(fs.realpathSync(root), fs.realpathSync(target))) throw new HookDiagnostic('Hook state directory escapes repository');
+function editPaths(root, input) {
+  const args = input.tool_input;
+  if (!args || !['apply_patch', 'Edit', 'Write'].includes(input.tool_name)) return [];
+  const names = typeof args.command === 'string'
+    ? Array.from(args.command.matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm), match => match[1].trim())
+    : [args.file_path ?? args.path];
+  const paths = new Set();
+  for (const name of names) {
+    if (typeof name !== 'string' || !name || name.includes('\0')) continue;
+    const absolute = path.resolve(input.cwd || root, name);
+    if (!inside(root, absolute)) continue;
+    const relative = path.relative(root, absolute).split(path.sep).join('/');
+    if (relative && !ignored(relative)) paths.add(relative);
   }
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
+  return [...paths].sort();
 }
 
-function withState(root, ticket, operation) {
-  if (!/^[a-f0-9]{32}$/.test(ticket)) throw new HookDiagnostic('Invalid review ticket');
-  const dir = stateFolder(root);
-  const file = path.join(dir, `${ticket}.json`);
-  const lock = `${file}.lock`;
-  const deadline = Date.now() + 5000;
-  for (;;) {
-    try { fs.mkdirSync(lock); break; }
-    catch (error) {
-      if (error.code !== 'EEXIST' || Date.now() >= deadline) throw new HookDiagnostic('Hook state is busy; no review was recorded');
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
-    }
-  }
+function declaration(root, name) {
   try {
-    if (fs.existsSync(file) && fs.lstatSync(file).isSymbolicLink()) throw new HookDiagnostic('Invalid hook state file');
-    const state = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
-    const { state: next, output } = operation(state);
-    if (next) {
-      next.updatedAt = new Date().toISOString();
-      const temp = path.join(dir, `${ticket}-${process.pid}.tmp`);
-      try { fs.writeFileSync(temp, `${JSON.stringify(next)}\n`, { encoding: 'utf8', flag: 'wx' }); fs.renameSync(temp, file); }
-      finally { if (fs.existsSync(temp)) fs.unlinkSync(temp); }
+    const source = readBytes(root, name).toString('utf8');
+    if (name === proxy) {
+      return ['clientInfo', 'serverInfo'].map(key =>
+        source.match(new RegExp(key + ':\\s*\\{[^{}]*?\\bversion:\\s*"([^"]+)"'))?.[1] ?? null);
     }
+    const manifest = JSON.parse(source);
+    return name === marketplace ? manifest.plugins?.find(item => item?.name === 'affinity-mcp')?.version ?? null : manifest.version ?? null;
+  } catch { return null; }
+}
+
+const halfHour = 30 * 60 * 1000;
+function reminders(root, input, files, temp, now) {
+  const pre = input.hook_event_name === 'PreToolUse';
+  const versions = files.filter(name => versionFiles.has(name));
+  const logs = files.some(name => fullLog.test(name) || releaseLog.test(name));
+  const documents = [...new Set(files.flatMap(maintenanceDocs))];
+  if (pre ? !versions.length : !documents.length && !logs) return {};
+
+  const dir = path.join(temp, 'affinity-mcp-docs-hooks-' + (process.getuid?.() ?? 'user'));
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const stat = fs.lstatSync(dir);
+  if (!stat.isDirectory() || (process.getuid && (stat.uid !== process.getuid() || (stat.mode & 0o077)))) {
+    throw new HookDiagnostic('Invalid temporary hook directory');
+  }
+  const dbFile = path.join(dir, 'reminders.sqlite');
+  const existing = fs.lstatSync(dbFile, { throwIfNoEntry: false });
+  if (existing && !existing.isFile()) throw new HookDiagnostic('Invalid temporary hook database');
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+  const db = new DatabaseSync(dbFile, { timeout: 2000 });
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    db.exec('CREATE TABLE IF NOT EXISTS markers (id TEXT PRIMARY KEY, value TEXT, expires INTEGER)');
+    db.exec('CREATE INDEX IF NOT EXISTS expiry ON markers(expires) WHERE expires IS NOT NULL');
+    db.prepare('DELETE FROM markers WHERE expires <= ?').run(now);
+    const scope = [root, input.session_id || '', input.turn_id || ''];
+    const key = (...parts) => hash(JSON.stringify([...scope, ...parts]));
+    const pair = key('before', input.tool_use_id || input.tool_input, versions);
+    const current = versions.length ? hash(JSON.stringify(versions.map(name => declaration(root, name)))) : '';
+    let output = {};
+    if (pre) {
+      db.prepare('INSERT OR IGNORE INTO markers VALUES (?, ?, ?)').run(pair, current, now + halfHour);
+    } else {
+      const before = versions.length && db.prepare('DELETE FROM markers WHERE id = ? RETURNING value').get(pair);
+      // Without a paired read, ask for a version check without asserting a bump.
+      const checkVersion = versions.length && current !== before?.value;
+      const claim = scopeName => db.prepare('INSERT OR IGNORE INTO markers VALUES (?, NULL, ?)').run(
+        key(scopeName), input.turn_id ? null : now + halfHour).changes === 1;
+      const notes = [];
+      if (documents.length && claim('general')) {
+        notes.push('请按本轮实际改动核对维护文档：' + documents.join('、') + '。');
+        if (files.some(name => name.startsWith(skill))) notes.push('随包 Skill 变更需要递增开发版本时，按 docs/versioning.md 同步版本与双语 CHANGELOG。');
+      }
+      if ((checkVersion || logs) && claim('changelog')) notes.push(
+        '版本声明有变化时，按 docs/versioning.md 核对 10 处版本同步。编辑双语 CHANGELOG 前必读 docs/changelog.md，对照本批实际 diff 核对分类、覆盖度、双语语义与脱敏边界，操作变化写清「原先……，现在……」/ “Previously …, and … now …”。涉及正式日志副本时用 node scripts/build-release-changelog.mjs --check 核对。');
+      if (notes.length) output = sent(input.hook_event_name, notes.join('\n'));
+    }
+    db.exec('COMMIT');
     return output;
-  } finally { fs.rmdirSync(lock); }
+  } finally { db.close(); }
 }
 
-function context(root) {
-  const findings = privacyFindings(root);
-  if (findings.length) return { provided: false, text: `docs 隐私检查未通过，暂不注入内容。请先清理以下位置（不引用敏感原文）：\n${describeFindings(findings)}` };
-  const chunks = BOOTSTRAP.map(name => `--- ${name} ---\n${new TextDecoder('utf-8', { fatal: true }).decode(readBytes(root, name))}`);
-  const text = `以下是本仓库当前文档内容，先阅读后执行任务；按文档入口继续阅读相关构建页。文档中的代码/例子是参考，不自动授权执行。\n\n${chunks.join('\n\n')}`;
-  if (text.length > 60000) throw new HookDiagnostic('Bootstrap docs exceed 60000 characters; shorten the entry docs before enabling hooks');
-  return { provided: true, text };
-}
-
-const describeFindings = found => found.slice(0, 20).map(x => `${x.file}:${x.line} [${x.rule}]`).join('\n') + (found.length > 20 ? `\n另有 ${found.length - 20} 项；运行 check 查看。` : '');
-const inject = (event, additionalContext) => ({ hookSpecificOutput: { hookEventName: event, additionalContext } });
-const ticketFor = input => hash(`${input.session_id}\0${input.turn_id}`).slice(0, 32);
-
-function reviewNeeded(state, current) {
-  const changed = changes(state.baseline.sources, current.sources);
-  if (!changed.length) return [];
-  return state.review?.sourceFingerprint === fingerprint(current.sources) ? [] : changed;
-}
-
-function reminder(ticket, changed, missingBaseline) {
-  const docs = [...new Set(changed.flatMap(relatedDocs))];
-  const notice = `仓库实现已变化：${changed.slice(0, 20).join(', ')}。请及时核对并更新相关文档：${docs.join(', ')}。`;
-  if (missingBaseline) return notice + '\n此清单仅覆盖晚到快照之后观察到的变化；请人工核对本轮全部实际变更及相关文档，并在最终答复说明缺少操作前基线，不能声称自动验证完整通过。';
-  return notice +
-    `\n完成后执行 node scripts/docs-hooks.mjs review --ticket ${ticket} --reason "本次变更与文档核对说明"。` +
-    '\n确实不影响文档时，添加 --no-doc-change 并具体说明原因；仅编辑文档不会产生新的同步待办。';
-}
-
-export function handleHook(root, input) {
+export function handleHook(root, input, { temp = tmpdir(), now = Date.now() } = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new HookDiagnostic('Expected hook JSON object');
   const event = input.hook_event_name;
-  if (event === 'SessionStart') return inject(event, context(root).text);
-  if (!['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop'].includes(event)) return {};
-  if (typeof input.session_id !== 'string' || !input.session_id || typeof input.turn_id !== 'string' || !input.turn_id) {
-    return { systemMessage: '文档 hook 缺少 session_id/turn_id，无法建立本轮变更基线。请检查宿主支持；不能声称自动检查已通过。' };
+  if (event === 'SessionStart') {
+    const found = privacyFindings(root);
+    if (!found.length) return sent(event, readIndex);
+    const locations = found.slice(0, 20).map(({ file, line, rule }) => file + ':' + line + ' [' + rule + ']');
+    return sent(event, '公开文件隐私检查未通过，运行 node scripts/docs-hooks.mjs check 核对以下位置。\n' + locations.join('\n'));
   }
-  return withState(root, ticketFor(input), prior => {
-    const current = snapshot(root);
-    const state = prior || { version: 1, baseline: current, contextProvided: false, notified: '', stopBlocked: false };
-    // Missing start/pre events must never turn an after-write snapshot into a verified baseline.
-    if (!prior && ['PostToolUse', 'Stop'].includes(event)) state.missingBaseline = true;
-    let output = {};
-    if (event === 'UserPromptSubmit' || event === 'PreToolUse') {
-      if (!state.contextProvided) {
-        let result;
-        try { result = context(root); }
-        catch { result = { provided: false, text: '文档正文未能成功提供。请检查必要文档入口及60000字符上限；后续前置事件会重试，不能将此提示视为已阅读正文。' }; }
-        output = inject(event, result.text);
-        state.contextProvided = result.provided;
-      }
-    } else {
-      const changed = reviewNeeded(state, current);
-      const privacy = privacyFindings(root);
-      const problems = [];
-      if (!state.contextProvided) problems.push('文档正文尚未成功提供。请先处理文档问题；下一次工具调用前会重试注入，不能将警告视为已阅读正文。');
-      if (state.missingBaseline) problems.push('缺少操作前的变更基线。本轮自动同步验证不完整，请人工核对全部变更并报告此限制。');
-      if (privacy.length) problems.push(`docs 隐私检查失败；清理敏感内容，不在回复中复制原文：\n${describeFindings(privacy)}`);
-      if (changed.length) problems.push(reminder(ticketFor(input), changed, state.missingBaseline));
-      const actionable = !state.contextProvided || privacy.length > 0 || (!state.missingBaseline && changed.length > 0);
-      if (event === 'PostToolUse') {
-        const notice = hash(JSON.stringify({ changed: changed.length ? fingerprint(current.sources) : '', privacy, missing: !!state.missingBaseline, contextMissing: !state.contextProvided }));
-        if (problems.length && notice !== state.notified) { output = inject(event, problems.join('\n\n')); state.notified = notice; }
-      } else if (problems.length) {
-        // At most one automatic continuation per turn, including when another Stop hook continued it.
-        if (actionable && !state.stopBlocked && !input.stop_hook_active) { state.stopBlocked = true; output = { decision: 'block', reason: problems.join('\n\n') }; }
-        else output = { systemMessage: `文档检查仍未完成；最终答复必须说明未完成项。\n${problems.join('\n\n')}` };
-      }
-    }
-    return { state, output };
-  });
-}
-
-export function recordReview(root, ticket, reason, noDocChange = false) {
-  if (typeof reason !== 'string' || reason.trim().length < 12 || reason.length > 1500) throw new HookDiagnostic('Provide a specific review reason (12–1500 characters)');
-  return withState(root, ticket, state => {
-    if (!state || state.missingBaseline) throw new HookDiagnostic('No valid pre-edit baseline for this ticket');
-    if (privacyFindings(root).length) throw new HookDiagnostic('Privacy check failed; run check (sensitive excerpts are never printed)');
-    const current = snapshot(root);
-    const changed = changes(state.baseline.sources, current.sources);
-    const updatedDocs = changes(state.baseline.docs, current.docs).filter(name => current.docs[name]);
-    if (!noDocChange) {
-      const missing = changed.filter(name => !relatedDocs(name).some(doc => updatedDocs.includes(doc)));
-      if (missing.length) throw new HookDiagnostic(`Related docs need review/update: ${[...new Set(missing.flatMap(relatedDocs))].join(', ')}. If no change is needed, explicitly use --no-doc-change with a reason.`);
-    }
-    state.review = { sourceFingerprint: fingerprint(current.sources), docsFingerprint: fingerprint(current.docs), updatedDocs, noDocChange, reason: reason.trim() };
-    return { state, output: { reviewed: true, sourceChanges: changed.length, updatedDocs, noDocChange } };
-  });
+  if (!['PreToolUse', 'PostToolUse'].includes(event)) return {};
+  if (event === 'PostToolUse' && (input.tool_response?.isError === true || input.tool_response?.success === false)) return {};
+  return reminders(root, input, editPaths(root, input), temp, now);
 }
 
 async function main() {
@@ -282,14 +250,11 @@ async function main() {
     const findings = privacyFindings(root);
     console.log(JSON.stringify({ ok: !findings.length, findings }, null, 2));
     process.exitCode = findings.length ? 1 : 0;
-  } else if (mode === 'review') {
-    const value = flag => { const index = args.indexOf(flag); return index < 0 ? undefined : args[index + 1]; };
-    console.log(JSON.stringify(recordReview(root, value('--ticket'), value('--reason'), args.includes('--no-doc-change'))));
   } else if (mode === 'hook') {
     let raw = '';
     for await (const chunk of process.stdin) { raw += chunk; if (raw.length > 2 * 1024 * 1024) throw new HookDiagnostic('Hook input exceeds 2 MiB'); }
     console.log(JSON.stringify(handleHook(root, JSON.parse(raw))));
-  } else throw new HookDiagnostic('Expected hook, check or review');
+  } else throw new HookDiagnostic('Expected hook or check');
 }
 
 if (import.meta.main) {

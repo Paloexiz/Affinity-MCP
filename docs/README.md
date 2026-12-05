@@ -17,7 +17,7 @@
 | 判断哪些文件能进入 main 或生产安装包 | [生产文件允许清单](versioning.md#production-content) |
 | 查看未发布变化和开发历史 | [中文全量日志](../CHANGELOG.zh-cn.md) / [English full changelog](../CHANGELOG.md) |
 | 查看正式版本历史 | [中文正式日志](../CHANGELOG.release.zh-cn.md) / [English release changelog](../CHANGELOG.release.md) |
-| 撰写、审阅更新日志及汇总正式摘要 | [写法](versioning.md#changelog-writing) / [审稿](versioning.md#changelog-review) / [正式摘要](versioning.md#changelog-release-summary) |
+| 撰写、审阅更新日志及汇总正式摘要 | [写法](changelog.md#changelog-writing) / [审稿](changelog.md#changelog-review) / [正式摘要](changelog.md#changelog-release-summary) |
 | 理解职责、数据流、连接生命周期与故障归属 | [架构说明](architecture.md) |
 | 查随包 Skill 的操作指引 | [唯一入口与五份参考页](../skills/affinity-mcp/SKILL.md#supported-operations)。创建、改文和数字主体对齐查[文本与排版](../skills/affinity-mcp/references/text-and-typography.md)，图形居中和图文对齐查[视觉对齐](../skills/affinity-mcp/references/page-geometry.md#visual-and-icon-alignment)，再按动作查 SDK 配方 |
 | 判断某个 SDK 操作在目标构建上是否有依据 | [SDK 版本与能力索引](sdk/README.md) |
@@ -27,7 +27,7 @@
 | 查询 3.3.3.5004 MacOS 的未链接单框缩高、溢出检测与底边收紧样本 | [构建记录](sdk/3.3.3.5004-macos.md) |
 | 升级应用后补测试、记录一个新的能力 | [SDK 验证与记录方法](sdk/verification.md) |
 | 决定文档放哪里、何时更新 | [文档维护](maintaining.md) |
-| Agent 开始任务前阅读、修改后同步文档及隐私边界 | [Agent hooks 约定](hooks.md) |
+| 会话阅读索引、编辑后的文档与日志提醒及公开文件隐私检查 | [Agent hooks 约定](hooks.md) |
 
 ## 阅读这些记录时
 

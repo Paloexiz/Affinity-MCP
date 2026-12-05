@@ -34,7 +34,7 @@ flowchart LR
 | [`skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs`](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs) | stdin 解析、请求路由、SSE 连接、响应关联、错误转发 | 不校验目标文档、不回滚 SDK 操作、不保存操作结果 |
 | [`scripts/affinity-mcp-proxy.test.mjs`](../scripts/affinity-mcp-proxy.test.mjs) | 模拟服务上的进程边界和打包配置回归 | 不证明真实 SDK 操作有效 |
 | [`scripts/check-version.mjs`](../scripts/check-version.mjs) 与[回归](../scripts/check-version.test.mjs) | 在显式指定的渠道下检查版本格式、现行声明是否同步，以及可选的 Git 基准增量检查 | 不决定产品影响级别，不发布版本，也不验证宿主缓存或安装渠道切换 |
-| [正式版日志生成器](../scripts/build-release-changelog.mjs) | 校验两份全量日志的版本正文。每个版本按[双语日志规定的顺序](versioning.md#changelog-与正式交付)列出有条目的分类，可跳过空类；重复、倒序和未知分类均会失败。无变化标记与分类互斥。按日期提取正式版本并生成两份副本，开发仓库的默认链接检查也会校验这些副本 | 跨批次的取舍、兼容性影响及翻译含义由维护者复核 |
+| [正式版日志生成器](../scripts/build-release-changelog.mjs) | 校验两份全量日志的版本正文。每个版本按[双语日志规定的顺序](changelog.md#format)列出有条目的分类，可跳过空类；重复、倒序和未知分类均会失败。无变化标记与分类互斥。按日期提取正式版本并生成两份副本，开发仓库的默认链接检查也会校验这些副本 | 跨批次的取舍、兼容性影响及翻译含义由维护者复核 |
 | [`scripts/check-links.mjs`](../scripts/check-links.mjs)、[回归](../scripts/check-links.test.mjs)及[生产文件清单](../scripts/production-files.json) | 核对开发树的文档引用和生产文件来源。开发检查器使用仓库内固定的 [Marked 18.4.0](../scripts/vendor/marked/marked.mjs) 读取 Markdown 语法，再检查完整、折叠和快捷引用（含图片）的目标文件和锚点。[上游发布包](https://www.npmjs.com/package/marked/v/18.4.0)中的 ESM 与[许可证](../scripts/vendor/marked/LICENSE)仅供开发树使用，检查命令可直接离线运行。未使用的定义、普通方括号、转义的起始方括号、行内及围栏代码中的示例不会触发快捷引用检查。开发树与生产目录都从实际 HTML 开始标签读取 `id` 和 `name`。Markdown 缩进代码中的标签示例不会提供锚点，独立 HTML 文件中的缩进标签仍然有效。同一 Markdown 容器内，`<textarea>` 即使跨段，其内容也不提供锚点。检查器从结束标签之后继续收集锚点，仍按 Markdown 块边界检查来源链接。Markdown 的 ATX（`#`）和 Setext（`===`、`---` 下划线）标题共用片段命名规则，标题按出现顺序分配同页唯一的片段。遇到重名时从 `-1` 起跳过前面标题已占用的片段，包括标题文字中手写的数字后缀。`SKILL.md` 从开头成对 `---` 包围的 YAML 元数据之后开始检查 Markdown 正文。HTML 资源引用按 `href`、`src` 和 `xlink:href` 检查。导出目录检查包括文件集合、安装引用及两份日志与正式版副本的字节比对 | 其他安装文件的内容、开发提交来源与实际运行另行核验 |
 | [`skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs`](../skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs) | 指定安装副本后，核对所选清单和启动配置、代理版本、在线发现与 preamble | 不检查整包完整性或宿主 UI 加载的副本，也不验证 SDK 文档操作 |
 | [`skills/affinity-mcp/`](../skills/affinity-mcp/SKILL.md) | 单一 Skill 入口按任务组合五份参考页，分别处理文本与排版决策、脚本运行与写入安全、页面几何、预览检查和 SDK 操作配方 | 运行证据仍按应用构建和具体样本核对 |
@@ -169,7 +169,7 @@ SSE 流按 LF、CRLF 或裸 CR 分行：遇 CR 立即结束当前行，紧随的
 
 ## 验证覆盖与维护入口
 
-开发参与平台包括 Windows、macOS 和 Linux；维护工具不能依赖个人机器路径，也不能只提供单一平台命令。[文档 hooks](hooks.md)采用跨平台 Node.js 实现，分别提供 PowerShell 和 POSIX 入口；其三平台测试与 Affinity SDK 的应用平台证据分开记录。
+开发参与平台包括 Windows、macOS 和 Linux；维护工具不能依赖个人机器路径，也不能只提供单一平台命令。[文档 hooks](hooks.md)采用跨平台 Node.js 实现，分别提供 PowerShell 和 POSIX 入口；启动时提供按任务阅读的索引并检查公开文本隐私，编辑事件按目标路径分别限频提示维护文档或版本与日志。跨平台验证命令及宿主覆盖边界见该页。
 
 版本检查只用 Node.js 内置模块，无额外依赖。静态模式核对四份清单（Codex、Claude Code/ZCode、共用市场条目和 Antigravity）及代理两处声明；开发渠道还要求文档四处身份完整一致。开发树若采用正式格式且有 `docs/`，也须同样完整同步；生产树可省略该目录。
 

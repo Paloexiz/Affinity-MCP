@@ -6,7 +6,7 @@
 
 写能力说明时遵守[能力与平台表述](docs/maintaining.md#capability-platform-wording)：各平台共用同一套 MCP/SDK 工作流指引，实测系统只作为证据元数据记录。如果确有系统限制，必须给出事实依据；历史验证记录不能删改，全平台验收结果不能虚构。
 
-`docs/` 只放通用技术信息，严禁写入个人工作记录、真实会话 ID、本机绝对路径或原始聊天记录。沉淀证据时使用脱敏样本，并且要人工检查语义，自动扫描不能代替这一步。Codex 项目 hooks 的配置与复核方法见 [hooks 说明](docs/hooks.md)，其他客户端同样按这个约定处理。
+`docs/` 只放通用技术信息，严禁写入个人工作记录、真实会话 ID、本机绝对路径或原始聊天记录。沉淀证据时使用脱敏样本，并且要人工检查语义，自动扫描不能代替这一步。其他客户端同样遵循本仓库的文档与隐私约定。Codex 项目 hooks 的配置与复核方法见 [hooks 说明](docs/hooks.md)。修改项目 hook 配置或脚本前，先核对 [OpenAI Codex Hooks 文档](https://developers.openai.com/codex/hooks)的事件、matcher、载荷与输出。保持 POSIX 的 `command` 和 PowerShell 的 `commandWindows` 行为等价，启动命令中不得写入本机绝对路径。
 
 `docs/` 里的公共技术文档和本文件都随仓库维护，严禁整体加入忽略列表。本地专属说明要用 `.gitignore` 里的精确路径排除。公共文档里的链接、图片、引用资源和事实依据，都不能依赖被 Git 忽略的文件。仓库内的交叉引用必须存在且能纳入 Git；如果有内部原始资料，先整理成可公开的脱敏技术摘要再引用。只介绍临时目录的用途，不能代替对具体引用内容的检查。提交前要确认引用目标没有被 Git 忽略，不要因为本机文件存在就当作有效。
 
@@ -18,7 +18,7 @@
 
 拿到正式发布授权后，先在 `develop` 分支把版本号转正，完成检查和复审，再提交、推送；然后把该提交里的生产内容同步到 `main`。下一批软件开发重新从 `dev.1` 开始。需要同步的地方有：四处清单、代理的两处版本声明、现行文档和根目录中英文 CHANGELOG；历史实测版本记录保持原样。
 
-开发树的两份全量 CHANGELOG 保留开发批次。正式版按[写作与汇总规则](docs/versioning.md#changelog-与正式交付)逐项核对升级影响，再运行 `node scripts/build-release-changelog.mjs --check` 检查生成的正式记录。同步 `main` 的唯一日志来源是同一已确认开发提交的 `CHANGELOG.release.md` 和 `CHANGELOG.release.zh-cn.md`，分别对应生产根目录的 `CHANGELOG.md` 和 `CHANGELOG.zh-cn.md`。
+开发批次编辑双语 CHANGELOG 前必读[写作口径](docs/changelog.md#changelog-writing)，对照本批实际 diff 核对分类、前后差异与覆盖度。操作或结果改变时用“原先……，现在……”，修复条目补充修复后行为时另起一句，以“现在，”开头。开发树的两份全量 CHANGELOG 保留开发批次。正式版按[正式摘要汇总规则](docs/changelog.md#changelog-release-summary)逐项核对升级影响，再运行 `node scripts/build-release-changelog.mjs --check` 检查生成的正式记录。同步 `main` 的唯一日志来源是同一已确认开发提交的 `CHANGELOG.release.md` 和 `CHANGELOG.release.zh-cn.md`，分别对应生产根目录的 `CHANGELOG.md` 和 `CHANGELOG.zh-cn.md`。
 
 版本号及所有现行版本声明，必须统一放在本批最后一个实现 commit 里。如果之后又追加了实现改动，要重新整理提交，确保版本变更仍只出现在最后一个实现 commit。改变软件的批次与正式交付前，分别完成静态检查和增量基准检查；不改变软件的维护批次只按当前版本格式完成静态检查与适用验证，不运行增量基准检查；没提交的工作区内容不能当成已发布版本。文档边界见[维护规则](docs/maintaining.md#版本与架构决策)。
 

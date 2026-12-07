@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { checkIncrement, checkRepository, parseVersion } from "./check-version.mjs";
+import { setVersion } from "./set-version.mjs";
 
 const cli = fileURLToPath(new URL("./check-version.mjs", import.meta.url));
 const proxyPath = "skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs";
@@ -107,6 +110,77 @@ test("static checks reject a single missed declaration at every current identity
   }
   write(root, clean);
   assert.equal(checkRepository(root, { channel: "development" }).mode, "static", "Historical SDK versions are not replaced or compared");
+});
+
+test("version writer changes only the ten declarations, supports retry and same-core promotion", t => {
+  const root = fixture(t);
+  git(root, ["init", "-q"]);
+  const stable = commit(root, "0.5.4");
+  function sample(version) {
+    const result = files(version);
+    result["docs/sdk/README.md"] += "Historical sample: 0.5.4\n";
+    result[".claude-plugin/plugin.json"] = JSON.stringify({ name: "affinity-mcp", description: "0.5.4", version }, null, 4) + "\n";
+    return Object.fromEntries(Object.entries(result).map(([path, body]) => [path, body.replaceAll("\n", "\r\n")]));
+  }
+  const before = sample("0.5.4");
+  write(root, before);
+  write(root, { "CHANGELOG.zh-cn.md": "review in progress", "CHANGELOG.release.md": "formal history", "CHANGELOG.release.zh-cn.md": "正式历史" });
+  for (const version of ["0.6.0-dev.1", "0.6.0-dev.2", "0.6.0"]) {
+    const args = [fileURLToPath(new URL("./set-version.mjs", import.meta.url)), "--root", root, "--stable", stable, "--version", version];
+    const update = JSON.parse(execFileSync(process.execPath, args, { encoding: "utf8" }));
+    assert.equal(update.updated.length, 8);
+    assert.deepEqual(setVersion(root, version, stable).updated, []);
+    for (const [path, body] of Object.entries(sample(version))) {
+      assert.equal(readFileSync(join(root, path), "utf8"), path === "CHANGELOG.md" ? before[path] : body, path);
+    }
+    assert.equal(readFileSync(join(root, "CHANGELOG.zh-cn.md"), "utf8"), "review in progress");
+    assert.equal(readFileSync(join(root, "CHANGELOG.release.md"), "utf8"), "formal history");
+    assert.equal(readFileSync(join(root, "CHANGELOG.release.zh-cn.md"), "utf8"), "正式历史");
+  }
+});
+
+test("invalid transitions and inconsistent or ambiguous declarations leave the entire tree unchanged", t => {
+  const root = fixture(t);
+  git(root, ["init", "-q"]);
+  const stable = commit(root, "0.5.4");
+  const wrongBaseline = commit(root, "1.0.0");
+  const current = files("0.6.0-dev.1");
+  for (const version of ["0.6.0-dev.1", "0.6.0"]) {
+    write(root, files(version));
+    assert.throws(() => setVersion(root, version, wrongBaseline), /stable baseline/);
+  }
+  for (const [version, differences] of [
+    ["0.6.0-dev.3", {}], ["0.5.5", {}], ["0.6.0-dev.02", {}],
+    ["0.6.0-dev.2", { "docs/architecture.md": "missing identity" }],
+    ["0.6.0-dev.2", { "docs/sdk/README.md": current["docs/sdk/README.md"].replace("0.6.0-dev.1", "0.5.4") }],
+    ["0.6.0-dev.2", { ".codex-plugin/plugin.json": '{"name":"affinity-mcp","version":"0.6.0-dev.1","metadata":{"version":"0.6.0-dev.1"}}' }],
+  ]) {
+    const input = { ...current, ...differences };
+    write(root, input);
+    assert.throws(() => setVersion(root, version, stable));
+    for (const [path, body] of Object.entries(input)) assert.equal(readFileSync(join(root, path), "utf8"), body);
+    assert.ok(!readdirSync(root).includes(".affinity-version-update"));
+  }
+});
+
+test("a write failure after the first replacement restores the originals and allows a retry", t => {
+  const root = fixture(t);
+  git(root, ["init", "-q"]);
+  const stable = commit(root, "0.5.4");
+  const rename = fs.renameSync;
+  const failure = t.mock.method(fs, "renameSync", (from, to) => {
+    if (to === join(fs.realpathSync(root), ".claude-plugin/plugin.json")) throw new Error("Injected rename failure");
+    return rename(from, to);
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => setVersion(root, "0.6.0-dev.1", stable), /Injected rename failure/);
+  } finally {
+    failure.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal(git(root, ["status", "--porcelain"]), "");
+  assert.equal(setVersion(root, "0.6.0-dev.1", stable).updated.length, 8);
 });
 
 test("English changelogs support optional Chinese counterparts and reject structural drift", t => {

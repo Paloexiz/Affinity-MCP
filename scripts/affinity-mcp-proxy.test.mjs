@@ -4,12 +4,13 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import { createHash } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { readFileSync, writeFileSync, mkdtempDisposableSync, mkdirSync, copyFileSync, cpSync, rmSync, realpathSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdtempDisposableSync, mkdirSync, copyFileSync, cpSync, rmSync, realpathSync, existsSync, statSync } from "node:fs";
 import { join, dirname, resolve, toNamespacedPath } from "node:path";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import { checkInstalledConnection } from "../skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs";
 import { checkProductionTree, productionAllowlist } from "./check-links.mjs";
+import { writeProductionFiles } from "./export-production.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const readJson = name => JSON.parse(readFileSync(join(root, name), "utf8"));
@@ -86,17 +87,11 @@ const scratch = fixtureDirectory.path;
 const read = name => readFileSync(join(root, name), "utf8");
 const pluginFiles = productionAllowlist(read, name => existsSync(join(root, name)));
 const revision = execFileSync("git", ["rev-parse", "--verify", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
-const versioningUrl = `${codex.repository}/blob/${revision}/docs/versioning.md`;
-for (const { path, source, transform } of pluginFiles) {
-  const destination = join(scratch, path);
-  mkdirSync(dirname(destination), { recursive: true });
-  if (transform === "readme") {
-    const original = read(source);
-    assert.ok(original.includes("](docs/versioning.md)"), `Expected versioning guide link in ${source}`);
-    writeFileSync(destination, original.replaceAll("](docs/versioning.md)", `](${versioningUrl})`));
-  } else copyFileSync(join(root, source), destination);
-}
-checkProductionTree(scratch, pluginFiles, root);
+const fixtureBytes = name => readFileSync(join(root, name));
+writeProductionFiles(scratch, pluginFiles, revision, name => ({
+  bytes: fixtureBytes(name), mode: statSync(join(root, name)).mode & 0o777,
+}));
+checkProductionTree(scratch, pluginFiles, fixtureBytes);
 
 // Exercise the real process boundary; no Affinity documents are touched.
 const streams = new Map();

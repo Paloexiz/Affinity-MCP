@@ -34,6 +34,8 @@ flowchart LR
 | [`skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs`](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs) | stdin 解析、请求路由、SSE 连接、响应关联、错误转发 | 不校验目标文档、不回滚 SDK 操作、不保存操作结果 |
 | [`scripts/affinity-mcp-proxy.test.mjs`](../scripts/affinity-mcp-proxy.test.mjs) | 模拟服务上的进程边界和打包配置回归 | 不证明真实 SDK 操作有效 |
 | [`scripts/check-version.mjs`](../scripts/check-version.mjs) 与[回归](../scripts/check-version.test.mjs) | 在显式指定的渠道下检查版本格式、现行声明是否同步，以及可选的 Git 基准增量检查 | 不决定产品影响级别，不发布版本，也不验证宿主缓存或安装渠道切换 |
+| [`scripts/set-version.mjs`](../scripts/set-version.mjs) | 按[版本规则](versioning.md#必须同步的位置)以锁目录和回滚保护同步更新四份清单、代理两处声明与三份文档现行版本（测试见[版本回归](../scripts/check-version.test.mjs)） | 不撰写双语 CHANGELOG，不决定影响级别，也不执行 Git 提交或推送 |
+| [`scripts/export-production.mjs`](../scripts/export-production.mjs) 与[回归](../scripts/export-production.test.mjs) | 从已确认的固定开发提交 SHA 按生产允许清单导出干净生产目录，固定 README 版本规则链接并复核允许清单、日志字节与正式版本 | 不读取未提交工作区，不自动同步 `main`、打 tag 或发布 Release |
 | [正式版日志生成器](../scripts/build-release-changelog.mjs) | 校验两份全量日志的版本正文。每个版本按[双语日志规定的顺序](changelog.md#format)列出有条目的分类，可跳过空类；重复、倒序和未知分类均会失败。无变化标记与分类互斥。按日期提取正式版本并生成两份副本，开发仓库的默认链接检查也会校验这些副本 | 跨批次的取舍、兼容性影响及翻译含义由维护者复核 |
 | [`scripts/check-links.mjs`](../scripts/check-links.mjs)、[回归](../scripts/check-links.test.mjs)及[生产文件清单](../scripts/production-files.json) | 核对开发树的文档引用和生产文件来源。开发检查器使用仓库内固定的 [Marked 18.4.0](../scripts/vendor/marked/marked.mjs) 读取 Markdown 语法，再检查完整、折叠和快捷引用（含图片）的目标文件和锚点。[上游发布包](https://www.npmjs.com/package/marked/v/18.4.0)中的 ESM 与[许可证](../scripts/vendor/marked/LICENSE)仅供开发树使用，检查命令可直接离线运行。未使用的定义、普通方括号、转义的起始方括号、行内及围栏代码中的示例不会触发快捷引用检查。开发树与生产目录都从实际 HTML 开始标签读取 `id` 和 `name`。Markdown 缩进代码中的标签示例不会提供锚点，独立 HTML 文件中的缩进标签仍然有效。同一 Markdown 容器内，`<textarea>` 即使跨段，其内容也不提供锚点。检查器从结束标签之后继续收集锚点，仍按 Markdown 块边界检查来源链接。Markdown 的 ATX（`#`）和 Setext（`===`、`---` 下划线）标题共用片段命名规则，标题按出现顺序分配同页唯一的片段。遇到重名时从 `-1` 起跳过前面标题已占用的片段，包括标题文字中手写的数字后缀。`SKILL.md` 从开头成对 `---` 包围的 YAML 元数据之后开始检查 Markdown 正文。HTML 资源引用按 `href`、`src` 和 `xlink:href` 检查。导出目录检查包括文件集合、安装引用及两份日志与正式版副本的字节比对 | 其他安装文件的内容、开发提交来源与实际运行另行核验 |
 | [`skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs`](../skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs) | 指定安装副本后，核对所选清单和启动配置、代理版本、在线发现与 preamble | 不检查整包完整性或宿主 UI 加载的副本，也不验证 SDK 文档操作 |
@@ -41,7 +43,7 @@ flowchart LR
 | [调框高度读回回归](../scripts/text-frame-resize.test.mjs) | 用内存桩运行[随包调框配方](../skills/affinity-mcp/references/sdk-verified.md#text-tool-choice-and-refit)，核对写后高度为有限数且绝对误差严格小于 `1e-7` | 真实应用中的调框、排文和渲染结果见[构建记录](sdk/3.3.3.5004-macos.md#text-frame-fit) |
 | [`inspection-preview.mjs`](../skills/affinity-mcp/scripts/inspection-preview.mjs) | 用已导出 PNG 和同次核验的几何生成独立 SVG 检查图，标出完整 Bleed、Trim 与启用的 Margin，以棋盘底显示原图透明区；仅用 Node 内置模块 | 不连接 Affinity、不写工程、不改代理；不是原生辅助线开关或自动印前验收，SVG 的本地渲染与宿主交付另行验证 |
 | `docs/` 中的公共技术文档与根目录 `AGENTS.md` | 架构、版本记录、脱敏技术摘要及维护约定 | 仅在开发分支维护，不进入生产安装树；不能引用被 Git 忽略的内容 |
-| `assets/sdk-evidence/` | 开发文档和检查图回归使用的公开合成图片、几何夹具，含三框接排、界面文字转换、资源包失真对照与单框溢出显示/隐藏对照 | 不属于运行依赖，不进入 `main` 或生产安装包；真实 SDK 样本的适用范围见各证据页，图片不能推导完整功能通过 |
+| `assets/sdk-evidence/` | 开发文档和检查图回归使用的公开合成图片、几何夹具，含三框接排、界面文字转换、资源包失真对照、单框溢出显示/隐藏对照及单框整数高度搜索样本 | 不属于运行依赖，不进入 `main` 或生产安装包；真实 SDK 样本的适用范围见各证据页，图片不能推导完整功能通过 |
 | 本地内部归档 | 原始问题、个人工作材料和实验原始输出 | 保持忽略，不作为 docs 的内容依赖或证据引用 |
 
 文本流、光学对齐、路径画笔、跨页排文与溢出对照的公开配图来自 Affinity 对合成文档的原生 PNG 导出。证据页分别注明配图的构建和导出状态，以及历史 MCP 渲染所用的编码；逐像素比较须对应同次采集的基线。

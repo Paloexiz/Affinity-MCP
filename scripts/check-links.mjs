@@ -247,7 +247,8 @@ export function checkLinks(root, { production = true, productionRoot } = {}) {
   return summary;
 }
 
-export function checkProductionTree(root, entries, sourceRoot) {
+export function checkProductionTree(root, entries, sourceRootOrReader) {
+  const readSource = typeof sourceRootOrReader === "function" ? sourceRootOrReader : path => readFileSync(join(sourceRootOrReader, path));
   if (!lstatSync(root).isDirectory()) fail("Production root must be a directory, not a link.");
   const missing = new Set(entries.map(entry => entry.path));
   const directories = new Set();
@@ -265,7 +266,7 @@ export function checkProductionTree(root, entries, sourceRoot) {
   if (missing.size) fail(`Missing production files: ${[...missing].join(", ")}.`);
   checkProductionReferences(path => readFileSync(join(root, path), "utf8"), entries);
   for (const { path, source } of entries.filter(entry => releaseFiles.has(entry.path))) {
-    if (!readFileSync(join(root, path)).equals(readFileSync(join(sourceRoot, source)))) {
+    if (!readFileSync(join(root, path)).equals(readSource(source))) {
       fail(`Production ${path} differs from ${source}.`);
     }
   }
@@ -278,7 +279,10 @@ export function productionAllowlist(read, exists) {
   for (const entry of entries) {
     if (!entry || typeof entry !== "object" || Array.isArray(entry) || Object.keys(entry).sort().join(",") !== "path,source,transform") fail("Invalid production allowlist entry.");
     const { path, source, transform } = entry;
-    for (const value of [path, source]) if (typeof value !== "string" || value !== posix.normalize(value) || value.startsWith("/") || value.startsWith("../") || /[\\\x00-\x1f]/.test(value)) fail("Invalid production path.");
+    for (const value of [path, source]) {
+      if (typeof value !== "string" || /[\\:\x00-\x1f]/.test(value) ||
+        value.split("/").some(part => !part || /[. ]$/.test(part) || part.toLowerCase() === ".git")) fail("Invalid production path.");
+    }
     if (outputs.has(path)) fail("Duplicate production path."); outputs.add(path);
     if (transform !== (["README.md", "README.zh-cn.md"].includes(path) ? "readme" : "copy")) fail("Unknown production transform.");
     const expectedSource = path === ".gitignore" ? "scripts/production.gitignore" : releaseFiles.get(path) ?? path;

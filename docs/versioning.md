@@ -52,7 +52,15 @@
 
 当前中英文 README 里指向 `docs/versioning.md` 的相对链接，在生产副本中要换成 HTTPS 固定链接，指向本次已核对开发提交里的同一文件；`develop` 保留原来的相对链接。不能为了保留相对链接就把 `docs/` 复制进生产树。机器可读的清单见 [production-files.json](../scripts/production-files.json)，生产用的忽略规则来自[独立模板](../scripts/production.gitignore)。[链接检查器](../scripts/check-links.mjs)会核对开发树的允许清单来源和安装引用，也可检查单独导出或解包的生产目录；它不生成生产包，也不证明现有的 `main` 已经符合这张清单。
 
-要检查生产目录，在开发树执行：
+正式导出时，从开发 checkout 运行[导出脚本](../scripts/export-production.mjs)，传入已核对的完整开发提交 SHA 和一个尚不存在的目标目录。父目录须已存在，可选系统临时目录：
+
+```shell
+node scripts/export-production.mjs --commit <confirmed-development-commit-SHA> --output "<new-production-dir>"
+```
+
+脚本读取该提交的 Git 对象，包括允许清单、生产忽略规则、正式日志和 README。两份 README 的版本规则链接固定到同一 SHA。只接受稳定格式且双语正式副本与全量日志相符的快照。导出保留复制文件的原始字节，在支持 POSIX 权限的文件系统上还保留 Git 可执行位，再检查目录内容、安装引用、日志字节及正式版本。已有目标目录会被拒绝。远端 SHA 的核对、生产分支同步和发布仍按授权分别执行。
+
+独立复查导出目录时，使用与源提交内容一致的开发 checkout：
 
 ```shell
 node scripts/check-links.mjs --root . --production-root "<exported-production-dir>"
@@ -118,6 +126,14 @@ node scripts/check-links.mjs --root . --production-root "<exported-production-di
 - [代理](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)里的 `clientInfo.version` 和 `serverInfo.version` 必须是同一个版本；MCP 协议日期不跟着变。
 - [文档入口](README.md)、[架构说明](architecture.md)、[SDK 版本身份表](sdk/README.md#version-identity)和两份 CHANGELOG 的现行版本标题要一起更新。待交付候选放在英文 `Unreleased` / 中文“未发布”分组，已交付版本放在实际日期分组。根目录中英文 README 的渠道和安装说明也要一致；它们不重复写当前版本号。
 - 历史 SDK 观察、真实安装身份和已发布日志保持原值和原有证据边界。明确授权的源码重编号只更新对应的源码身份和链接，并标明这是映射，不能冒充当时实际加载的版本，也不做全仓字符串替换。
+
+在开发 checkout 用[版本更新脚本](../scripts/set-version.mjs)写入已选定的目标版本，`--stable` 指向已确认的生产基准提交：
+
+```shell
+node scripts/set-version.mjs --version <target-version> --stable <confirmed-production-commit>
+```
+
+脚本先检查现行声明一致、目标格式及递增关系，再更新四处清单、代理的两处版本和三份文档的四处现行声明。转正时目标须与当前开发候选同 core。对同一版本重复执行会返回空的更新清单。写入错误会触发回滚。如果进程中断或并发编辑阻止回滚，先检查工作树和 `.affinity-version-update/` 内的原件，确认恢复并清理该目录后再重试。双语 CHANGELOG 由维护者根据实际差异撰写，正式副本按[生成规则](changelog.md#changelog-release-files)更新。日志就绪后再运行[静态和交付增量检查](#两类检查)，同时核对所选基准与实际交付。
 
 Codex 的提交检查要求版本字符串非空、是语义化版本、最长 64 个字符，见[官方清单错误说明](https://developers.openai.com/plugins/deploy/submission-errors#plugin-manifest-errors)。Claude Code 的显式版本参与缓存更新，插件清单里的版本优先于市场条目；ZCode 用市场条目的版本判断是否更新，用插件清单读取已安装版本；Antigravity 清单遵循[官方清单 schema](https://antigravity.google/schemas/v1/plugin.json)。所以本仓库保留这四处并校验一致，不能只更新其中一处。参考：[Claude Code 版本字段](https://code.claude.com/docs/en/plugins/manifest-reference#version)、[Claude Code 更新说明](https://code.claude.com/docs/en/plugins/host-marketplace#release-a-new-version)、[ZCode 插件管理](https://zcode.z.ai/en/docs/plugin#manage-plugins)、[Antigravity 插件构建](https://antigravity.google/docs/build-plugins)。
 
@@ -185,6 +201,8 @@ node scripts/check-links.mjs
 确认正式目标的 core、并且候选通过验收后，把 `MAJOR.MINOR.PATCH-dev.N` 转成同 core 的 `MAJOR.MINOR.PATCH`，例如 `0.5.0-dev.1` 转成 `0.5.0`。SemVer 规定预发布版本的优先级低于对应的无后缀版本，但版本号本身不能证明验收或发布已经完成；`0.y.z` 仍属初始开发阶段，进入 `1.0.0` 表示开始定义稳定的公共 API。见 [SemVer 第 4、5、9、11 条](https://semver.org/spec/v2.0.0.html)。
 
 下面的准备和冻结流程，以及 UTC 日期口径，都是本仓库自己的约定，不是 SemVer 或 Keep a Changelog 唯一规定的发布流程。只把流程写下来，或者只更新开发候选，都不构成正式交付授权：
+
+正式版只交付有验证依据的能力。逐项对照随包操作指引、双语正式摘要及发布说明，确认每项承诺都有对应对象、运行条件和实际后置结果。涉及排版外观时，还要核对渲染。样本仅在限定条件下通过，交付说明也只写到该范围。未验证的操作留在开发侧继续验证。若候选仍将它作为可执行步骤或已支持能力，先补证或移除该承诺，再转正。随包指引可以保留已知限制、停止条件和安全退路。SDK 证据按[验证方法](sdk/verification.md)记录。
 
 1. 先明确这次授权要交付的正式目标和成功判据，例如用户可安装的远端 `main` 引用及对应制品。GitHub Release 算不算目标，由这次授权决定，不是默认前提。交付报告要记录目标引用、提交、制品身份和首次正式交付事件；不能只凭版本号、日志日期或检查成功就宣布发布。
 2. **先在 `develop` 上转正。** 去掉候选版本的 `-dev.N` 后缀，同步四份清单、代理里的两处声明和现行文档；选定计划首次交付的 UTC 日期，把当前未发布内容和已交付开发批次的累计产品变化整理成两份 CHANGELOG 中该日期下的正式版本条目，历史条目保留。删掉已经转成正式版的未发布开发标题、空的 `Unreleased`／“未发布”分组，以及只对草稿成立的临时状态说明。候选状态写进交付报告；稳定制品里不要写“尚未发布”这类以后会失真的标记。

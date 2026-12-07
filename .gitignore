@@ -5,6 +5,9 @@
 /.scratch/
 ai-agent-*
 
+# Version update lock and rollback copies
+/.affinity-version-update/
+
 # Local tracker configuration and triage records
 /.out-of-scope/
 /docs/agents/issue-tracker.md

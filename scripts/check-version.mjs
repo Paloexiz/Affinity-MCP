@@ -67,11 +67,23 @@ function readJson(read, path) {
   }
 }
 
-function matchOne(text, pattern, label) {
+function singleMatch(text, pattern, label) {
   const matches = [...text.matchAll(pattern)];
   if (matches.length !== 1) fail(`Expected one version declaration: ${label}.`);
-  return matches[0][1];
+  return matches[0];
 }
+
+const matchOne = (text, pattern, label) => singleMatch(text, pattern, label)[1];
+const proxyFields = [
+  ["proxy clientInfo", /clientInfo:\s*\{[^{}]*?\bversion:\s*"([^"]+)"/dg],
+  ["proxy serverInfo", /serverInfo:\s*\{[^{}]*?\bversion:\s*"([^"]+)"/dg],
+];
+const docFields = [
+  ["docs/README.md", "docs entry", /当前仓库清单为插件 `([^`]+)`/dg],
+  ["docs/architecture.md", "architecture", /插件标识 `([^`]+)`/dg],
+  ["docs/sdk/README.md", "SDK plugin identity", /\| 仓库插件版本 \| `([^`]+)`/dg],
+  ["docs/sdk/README.md", "SDK proxy identity", /\| 代理报告版本 \| `([^`]+)`/dg],
+];
 
 export function packageDeclarations(read, selectedProxyPath = proxyPath, { requireAntigravity = true } = {}) {
   const codex = readJson(read, ".codex-plugin/plugin.json");
@@ -87,19 +99,44 @@ export function packageDeclarations(read, selectedProxyPath = proxyPath, { requi
     ["Claude Code manifest", claude.version],
     ["marketplace entry", market.plugins[0].version],
     ...(requireAntigravity ? [["Antigravity manifest", antigravity.version]] : []),
-    ["proxy clientInfo", matchOne(proxy, /clientInfo:\s*\{[^{}]*?\bversion:\s*"([^"]+)"/g, "proxy clientInfo")],
-    ["proxy serverInfo", matchOne(proxy, /serverInfo:\s*\{[^{}]*?\bversion:\s*"([^"]+)"/g, "proxy serverInfo")],
+    ...proxyFields.map(([label, pattern]) => [label, matchOne(proxy, pattern, label)]),
   ];
   return declarations;
 }
 
 export function documentationDeclarations(read) {
-  return [
-    ["docs entry", matchOne(read("docs/README.md"), /当前仓库清单为插件 `([^`]+)`/g, "docs entry")],
-    ["architecture", matchOne(read("docs/architecture.md"), /插件标识 `([^`]+)`/g, "architecture")],
-    ["SDK plugin identity", matchOne(read("docs/sdk/README.md"), /\| 仓库插件版本 \| `([^`]+)`/g, "SDK plugin identity")],
-    ["SDK proxy identity", matchOne(read("docs/sdk/README.md"), /\| 代理报告版本 \| `([^`]+)`/g, "SDK proxy identity")],
+  return docFields.map(([path, label, pattern]) => [label, matchOne(read(path), pattern, label)]);
+}
+
+export function planVersionUpdate(read, version, stableVersion) {
+  const channel = version?.includes("-dev.") ? "development" : "stable";
+  const target = parseVersion(version, channel);
+  const declarations = [...packageDeclarations(read), ...documentationDeclarations(read)];
+  const current = declarations[0][1];
+  consistentVersion(declarations, typeof current === "string" && current.includes("-dev.") ? "development" : "stable");
+  const changes = new Map();
+  if (version === current) {
+    const stable = parseVersion(stableVersion, "stable");
+    if (version !== stableVersion && !isNextCore(target.core, stable.core)) fail("Current version is inconsistent with the stable baseline.");
+    return changes;
+  }
+  if (channel === "stable" && current.split("-dev.")[0] !== version) fail("Promote a development candidate to its own stable core.");
+  checkIncrement(version, channel === "stable" ? stableVersion : current, stableVersion, channel);
+  const fields = [
+    ...[...fixedManifestPaths, antigravityManifestPath].map(path => [path, path, /"version"\s*:\s*"([^"]+)"/dg]),
+    ...proxyFields.map(field => [proxyPath, ...field]),
+    ...docFields,
   ];
+  for (const [path, label, pattern] of fields) {
+    const source = changes.get(path) ?? read(path);
+    const match = singleMatch(source, pattern, label);
+    if (match[1] !== current) fail(`Unexpected version at ${label}.`);
+    const [start, end] = match.indices[1];
+    changes.set(path, source.slice(0, start) + version + source.slice(end));
+  }
+  const updated = path => changes.get(path) ?? read(path);
+  consistentVersion([["target", version], ...packageDeclarations(updated), ...documentationDeclarations(updated)], channel);
+  return changes;
 }
 
 function consistentVersion(declarations, channel) {
@@ -114,7 +151,7 @@ function git(root, args) {
   catch { fail("Cannot verify the requested Git baseline locally; confirm the commit and available objects. No fetch was attempted."); }
 }
 
-function baseline(root, ref, channel) {
+export function baseline(root, ref, channel) {
   const commit = git(root, ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`]);
   if (!/^[0-9a-f]{40,64}$/.test(commit)) fail("Git baseline did not resolve to a commit.");
   const entries = new Map();

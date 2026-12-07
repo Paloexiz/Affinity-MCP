@@ -6,7 +6,7 @@
 
 ## 1. 项目性质与开源许可
 
-Affinity MCP 是一个开源社区插件，用来把 AI 客户端连接到 Affinity by Canva 的本地 MCP 服务。它不是 OpenAI、Z.ai、Anthropic、Canva 或 Affinity 的官方产品，也没有获得这些机构的认可或担保。
+Affinity MCP 是一个开源社区插件，用来把 AI 客户端连接到 Affinity by Canva 的本地 MCP 服务。它不是 OpenAI、Z.ai、Anthropic、Google、Canva 或 Affinity 的官方产品，也没有获得这些机构的认可或担保。
 
 软件及配套文档依 [MIT 许可证](LICENSE) 提供；上游项目的许可与署名保留在 [LICENSE.upstream](LICENSE.upstream) 和 [NOTICE](NOTICE) 中。**本条款不取代或限制 MIT 许可证赋予的使用、复制、修改、合并、发布、分发及商业利用等权利；如果本条款与 MIT 许可证存在冲突，软件许可相关事项以 MIT 许可证为准。** 第三方软件、字体、素材和网络服务分别适用其自身的许可协议或服务条款。
 

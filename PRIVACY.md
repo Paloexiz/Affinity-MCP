@@ -4,7 +4,7 @@
 
 This Privacy Policy applies to the Affinity MCP plugin maintained by [Paloexiz](https://github.com/Paloexiz). It covers the local proxy service, the connection smoke test script, and the bundled Skill. The project repository is [Paloexiz/Affinity-MCP](https://github.com/Paloexiz/Affinity-MCP); for privacy questions, contact the maintainer through [GitHub Issues](https://github.com/Paloexiz/Affinity-MCP/issues). In this document, "We" means the project maintainer.
 
-This is an independent open-source community project. Affinity by Canva, Codex, ZCode, Claude Code, your chosen AI model providers, and GitHub each operate under their own privacy policies. This document describes only the data handling practices of this plugin and its maintainer, and does not replace the policies of any third-party platforms.
+This is an independent open-source community project. Affinity by Canva, Codex, ZCode, Claude Code, Google Antigravity, your chosen AI model providers, and GitHub each operate under their own privacy policies. This document describes only the data handling practices of this plugin and its maintainer, and does not replace the policies of any third-party platforms.
 
 ## 1. Local connection and AI clients
 

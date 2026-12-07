@@ -4,7 +4,7 @@
 
 本隐私政策适用于 [Paloexiz](https://github.com/Paloexiz) 维护的 Affinity MCP 插件，范围包括本地代理服务、连接自检脚本和随插件分发的 Skill。项目仓库位于 [Paloexiz/Affinity-MCP](https://github.com/Paloexiz/Affinity-MCP)；如有隐私问题，请通过 [GitHub Issues](https://github.com/Paloexiz/Affinity-MCP/issues) 联系维护者。下文中的“我们”指该项目的维护者。
 
-本插件是独立的开源项目。Affinity by Canva、Codex、ZCode、Claude Code、你选择的 AI 模型服务商以及 GitHub，各自适用其运营方的隐私政策。本政策只说明本插件和维护者如何处理数据，不能替代这些第三方的政策。
+本插件是独立的开源项目。Affinity by Canva、Codex、ZCode、Claude Code、Google Antigravity、你选择的 AI 模型服务商以及 GitHub，各自适用其运营方的隐私政策。本政策只说明本插件和维护者如何处理数据，不能替代这些第三方的政策。
 
 ## 1. 本地连接与 AI 客户端
 

@@ -2,42 +2,164 @@
 import assert from "node:assert/strict";
 import { spawn, execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, realpathSync } from "node:fs";
-import { basename, isAbsolute, join, resolve } from "node:path";
+import { readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
 import { parseArgs, promisify } from "node:util";
 
+function rpcErrorMessage(error) {
+  if (!Number.isInteger(error?.code) || typeof error.message !== "string") return "Invalid JSON-RPC error";
+  const details = [];
+  const { phase, outcome } = error.data ?? {};
+  if (["connect", "endpoint", "post", "response", "sse", "upstream"].includes(phase)) details.push("phase=" + phase);
+  if (["not_submitted", "unknown"].includes(outcome)) details.push("outcome=" + outcome);
+  const message = "JSON-RPC error " + error.code;
+  return details.length ? message + " (" + details.join(", ") + ")" : message;
+}
+
+function preambleToolError(content) {
+  // Only report fixed diagnostic phrases. Free-form tool output may contain user data.
+  const safeDetails = ["File not found", "Permission denied", "Access denied", "Request timed out"];
+  if (Array.isArray(content)) {
+    for (const block of content) {
+      if (block?.type !== "text") continue;
+      const detail = safeDetails.find(phrase => block.text === phrase || block.text === phrase + ".");
+      if (detail) return "Tool reported: " + detail + ".";
+    }
+  }
+  return "No safe error detail available.";
+}
+
+function fullyQualified(path) {
+  return isAbsolute(path) && (process.platform !== "win32" || parse(path).root.length > 1);
+}
+
+function resolveDirectory(path, label) {
+  try { return realpathSync.native(path); }
+  catch (error) { throw new Error("Cannot resolve " + label + " (" + error.code + ")"); }
+}
+
+function sameFile(actual, expected) {
+  if (actual === expected) return true;
+  try {
+    const a = statSync(actual, { bigint: true });
+    const b = statSync(expected, { bigint: true });
+    return a.ino !== 0n && a.dev === b.dev && a.ino === b.ino;
+  } catch { return false; }
+}
+
+function matchesProxyLayout(proxyPath, pluginRoot, layout) {
+  let path = proxyPath;
+  const caseVariants = [];
+  for (const part of layout.split("/").reverse()) {
+    const name = basename(path);
+    const parent = dirname(path);
+    if (name !== part) {
+      if (name.toLowerCase() !== part) return false;
+      caseVariants.push([path, join(parent, part)]);
+    }
+    path = parent;
+  }
+  if (!sameFile(path, pluginRoot)) return false;
+  if (caseVariants.every(([actual, expected]) => sameFile(actual, expected))) return true;
+  // The name fits an installed layout. Distinguish a missing script from a different existing file.
+  try { statSync(proxyPath); }
+  catch (error) { throw new Error("Cannot read proxy script (" + error.code + ")"); }
+  return false;
+}
+
 export async function checkInstalledConnection(root, configuration, timeoutMs = 60000) {
-  assert.ok(typeof root === "string" && isAbsolute(root), "--plugin-root must be an absolute directory");
-  assert.ok(["codex", "shared"].includes(configuration), "--config must be codex or shared");
+  assert.ok(typeof root === "string" && fullyQualified(root), "--plugin-root must be an absolute directory");
+  assert.ok(["codex", "shared", "antigravity"].includes(configuration), "--config must be codex, shared, or antigravity");
   assert.ok(Number.isInteger(timeoutMs) && timeoutMs > 0, "Invalid check timeout");
-  const pluginRoot = realpathSync(root);
+  const pluginRoot = resolveDirectory(root, "plugin root");
   const readJson = file => {
-    try { return JSON.parse(readFileSync(join(pluginRoot, file), "utf8")); }
+    let value;
+    try { value = JSON.parse(readFileSync(join(pluginRoot, file), "utf8")); }
     catch (error) { throw new Error("Cannot read " + file + " (" + (error.code || "invalid JSON") + ")"); }
+    assert.ok(value !== null && typeof value === "object" && !Array.isArray(value), "Expected a JSON object in " + file);
+    return value;
   };
-  const manifest = readJson(configuration === "codex" ? ".codex-plugin/plugin.json" : ".claude-plugin/plugin.json");
-  const launch = (configuration === "codex" ? manifest : readJson(".mcp.json")).mcpServers?.["affinity-by-canva"];
+  const manifest = readJson(
+    configuration === "codex"
+      ? ".codex-plugin/plugin.json"
+      : configuration === "shared"
+        ? ".claude-plugin/plugin.json"
+        : ".antigravity-plugin/plugin.json",
+  );
+  const launch = (
+    configuration === "codex"
+      ? manifest
+      : readJson(configuration === "shared" ? ".mcp.json" : "mcp_config.json")
+  ).mcpServers?.["affinity-by-canva"];
   assert.ok(manifest.name === "affinity-mcp" && typeof manifest.version === "string", "Unsupported plugin manifest");
-  assert.ok(launch && launch.enabled !== false && (!launch.type || launch.type === "stdio"), "Unsupported or disabled MCP config");
+  if (manifest.disabled !== undefined) {
+    assert.ok(typeof manifest.disabled === "boolean", "Invalid plugin manifest disabled flag");
+    assert.ok(!manifest.disabled, "Plugin manifest is disabled");
+  }
+  assert.ok(launch && typeof launch === "object" && !Array.isArray(launch), "Unsupported or disabled MCP config");
+  if (launch.disabled !== undefined) {
+    assert.ok(typeof launch.disabled === "boolean", "Invalid MCP server disabled flag");
+    assert.ok(!launch.disabled, "MCP server config is disabled");
+  }
+  assert.ok(launch.url === undefined && launch.serverUrl === undefined, "Remote MCP server URLs are not supported");
+  assert.ok((launch.enabled === undefined || launch.enabled === true) && (launch.type === undefined || launch.type === "stdio"), "Unsupported or disabled MCP config");
   assert.ok(typeof launch.command === "string" && Array.isArray(launch.args) && launch.args.length === 1, "Unsupported launcher shape");
   assert.ok(launch.env && typeof launch.env === "object" && !Array.isArray(launch.env), "Invalid launcher environment");
-  const expand = value => {
-    assert.equal(typeof value, "string", "Launcher values must be strings");
-    const variable = "$" + "{CLAUDE_PLUGIN_ROOT}";
-    assert.ok(!/\$\{[^}]*\}/.test(value.replaceAll(variable, "")), "Unknown launcher variable");
-    return value.replaceAll(variable, () => pluginRoot);
+  const rootVariable = configuration === "shared"
+    ? "$" + "{CLAUDE_PLUGIN_ROOT}"
+    : configuration === "antigravity"
+      ? "$" + "{PLUGIN_ROOT}"
+      : null;
+  const expand = (value, { allowRootVariable = true } = {}) => {
+    assert.ok(typeof value === "string", "Launcher values must be strings");
+    if (configuration === "antigravity" && !allowRootVariable && value.includes(rootVariable)) {
+      throw new Error("Antigravity does not expand " + rootVariable + " in command");
+    }
+    const activeVariable = allowRootVariable ? rootVariable : null;
+    assert.ok(!/\$\{[^}]*\}/.test(activeVariable ? value.replaceAll(activeVariable, "") : value), "Unknown launcher variable");
+    return activeVariable ? value.replaceAll(activeVariable, () => pluginRoot) : value;
   };
-  const command = expand(launch.command);
+  const command = expand(launch.command, { allowRootVariable: configuration !== "antigravity" });
   assert.ok(["node", "node.exe"].includes(basename(command).toLowerCase()) &&
-    (isAbsolute(command) || command === "node" || command === "node.exe"), "Only a Node launcher is supported");
-  const cwd = resolve(pluginRoot, expand(launch.cwd ?? "."));
-  assert.equal(cwd, pluginRoot, "Only the plugin root cwd is supported");
-  const args = launch.args.map(expand);
-  const proxyPath = resolve(cwd, args[0]);
-  assert.ok([
-    "skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs",
-    "scripts/affinity-mcp-proxy.mjs",
-  ].some(file => proxyPath === join(pluginRoot, file)), "Unsupported proxy path");
+    (fullyQualified(command) || command === "node" || command === "node.exe"), "Only a Node launcher is supported");
+  const rawArg = launch.args[0];
+  assert.ok(typeof rawArg === "string", "Launcher values must be strings");
+  if (rootVariable && rawArg.includes(rootVariable)) {
+    const rest = rawArg.startsWith(`${rootVariable}/`) || rawArg.startsWith(`${rootVariable}\\`)
+      ? rawArg.slice(rootVariable.length + 1)
+      : null;
+    assert.ok(rest !== null && !rest.includes(rootVariable), "Unsupported proxy path");
+  }
+  assert.ok(!rawArg.split(/[\\/]/).includes(".."), "Unsupported proxy path");
+  const args = [expand(rawArg)];
+  let cwd;
+  if (configuration === "codex") {
+    if (launch.cwd != null) {
+      const configured = expand(launch.cwd);
+      assert.ok(!parse(configured).root || fullyQualified(configured), "Only the plugin root cwd is supported");
+      // Let the OS traverse symlinks and .. in the order that the host changes directories.
+      cwd = resolveDirectory(isAbsolute(configured) ? configured : pluginRoot + sep + configured, "launcher cwd");
+      assert.ok(sameFile(cwd, pluginRoot), "Only the plugin root cwd is supported");
+    }
+    assert.ok(cwd || fullyQualified(args[0]), "Relative proxy path requires a Codex plugin root cwd");
+  } else if (configuration === "shared") {
+    assert.ok(launch.cwd === undefined || launch.cwd === ".", "Unsupported shared launcher cwd");
+    assert.ok(fullyQualified(args[0]), "Shared proxy path must be absolute after variable expansion");
+  } else {
+    if (launch.cwd !== undefined) {
+      const configured = expand(launch.cwd);
+      assert.ok(fullyQualified(configured), "Antigravity launcher cwd must be an absolute path pointing to the plugin root");
+      cwd = resolveDirectory(configured, "launcher cwd");
+      assert.ok(sameFile(cwd, pluginRoot), "Only the plugin root cwd is supported");
+    }
+    assert.ok((!parse(args[0]).root || fullyQualified(args[0])) && (cwd || fullyQualified(args[0])),
+      "Antigravity proxy path must be absolute after variable expansion");
+  }
+  const proxyPath = resolve(cwd ?? process.cwd(), args[0]);
+  const layouts = configuration === "antigravity"
+    ? ["skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs"]
+    : ["skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs", "scripts/affinity-mcp-proxy.mjs"];
+  assert.ok(layouts.some(layout => matchesProxyLayout(proxyPath, pluginRoot, layout)), "Unsupported proxy path");
   const env = { ...process.env };
   for (const [key, value] of Object.entries(launch.env)) {
     if (process.platform === "win32") {
@@ -47,7 +169,10 @@ export async function checkInstalledConnection(root, configuration, timeoutMs = 
     }
     env[key] = expand(value);
   }
-  const proxySha256 = createHash("sha256").update(readFileSync(proxyPath)).digest("hex");
+  let proxyBytes;
+  try { proxyBytes = readFileSync(proxyPath); }
+  catch (error) { throw new Error("Cannot read proxy script (" + error.code + ")"); }
+  const proxySha256 = createHash("sha256").update(proxyBytes).digest("hex");
   const deadline = Date.now() + timeoutMs;
   let nodeVersion;
   try {
@@ -60,8 +185,9 @@ export async function checkInstalledConnection(root, configuration, timeoutMs = 
     throw new Error("Node version probe failed (" + (error.code || "invalid output") + ")");
   }
 
-  let stage = "launch", failure, fatalError, closing = false, stderr = "";
-  let buffer = Buffer.alloc(0), receivedBytes = 0, id = 0;
+  let stage = "launch", failure, fatalError, cleanupError, closing = false, stderr = "";
+  let remainingDiagnosticBytes = 1024 * 1024;
+  let buffer = Buffer.alloc(0), remainingBytes = 8 * 1024 * 1024, id = 0;
   const pending = new Map();
   const child = spawn(command, args, { cwd, env, shell: false, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
   const fail = error => {
@@ -79,16 +205,18 @@ export async function checkInstalledConnection(root, configuration, timeoutMs = 
     resolveClose({ code, signal });
   }));
   child.stderr.on("data", chunk => {
-    stderr += chunk.toString();
-    if (stderr.length > 1024 * 1024) fail(new Error("Proxy diagnostics exceeded the check limit"));
+    if (remainingDiagnosticBytes < 0) return;
+    const accepted = chunk.subarray(0, remainingDiagnosticBytes);
+    // Only the ASCII fallback marker is inspected. Preserve its bytes across chunk boundaries.
+    stderr += accepted.toString("latin1");
+    remainingDiagnosticBytes -= chunk.length;
+    if (remainingDiagnosticBytes < 0) fail(new Error("Proxy diagnostics exceeded the check limit"));
   });
   child.stdout.on("data", chunk => {
-    receivedBytes += chunk.length;
-    if (receivedBytes > 8 * 1024 * 1024) {
-      fail(new Error("Proxy output exceeded the check limit"));
-      return;
-    }
-    buffer = Buffer.concat([buffer, chunk]);
+    if (fatalError) return;
+    const accepted = chunk.subarray(0, remainingBytes);
+    remainingBytes -= accepted.length;
+    buffer = Buffer.concat([buffer, accepted]);
     try {
       let end;
       while ((end = buffer.indexOf("\n")) >= 0) {
@@ -99,12 +227,13 @@ export async function checkInstalledConnection(root, configuration, timeoutMs = 
           Object.hasOwn(response, "result") !== Object.hasOwn(response, "error"), "Unexpected JSON-RPC response");
         pending.delete(response.id);
         clearTimeout(entry.timer);
-        if (response.error) entry.reject(new Error(stage + " JSON-RPC error " + response.error.code));
+        if (Object.hasOwn(response, "error")) entry.reject(new Error(rpcErrorMessage(response.error)));
         else entry.resolve(response.result);
       }
     } catch {
       fail(new Error("Invalid or unexpected proxy output"));
     }
+    if (accepted.length < chunk.length) fail(new Error("Proxy output exceeded the check limit"));
   });
   const overallTimer = setTimeout(() => fail(new Error("Connection check timed out")), Math.max(1, deadline - Date.now()));
   const rpc = (method, params) => {
@@ -154,11 +283,22 @@ export async function checkInstalledConnection(root, configuration, timeoutMs = 
     } while (cursor !== undefined);
     assert.ok(tools.has("read_sdk_documentation_topic"), "Online catalog lacks the preamble reader");
     const preamble = await rpc("tools/call", { name: "read_sdk_documentation_topic", arguments: { filename: "preamble" } });
-    assert.ok(preamble && preamble.isError !== true, "Preamble tool returned isError");
-    assert.ok(Array.isArray(preamble.content), "Missing preamble content");
-    const textBlocks = preamble.content.filter(item => item.type === "text");
-    assert.ok(textBlocks.every(item => typeof item.text === "string"), "Invalid preamble text content");
-    const text = textBlocks.map(item => item.text).join("\n");
+    assert.ok(preamble?.isError === undefined || typeof preamble.isError === "boolean", "Invalid preamble isError flag");
+    if (preamble?.isError === true) {
+      throw new Error("The configured MCP endpoint returned a tool error from read_sdk_documentation_topic for the SDK preamble (isError). " +
+        preambleToolError(preamble.content));
+    }
+    assert.ok(Array.isArray(preamble?.content), "Missing preamble content");
+    const textParts = [];
+    for (const block of preamble.content) {
+      assert.ok(block !== null && typeof block === "object" && !Array.isArray(block) &&
+        typeof block.type === "string" && block.type.trim().length > 0, "Invalid preamble content block");
+      if (block.type === "text") {
+        assert.ok(typeof block.text === "string", "Invalid preamble text content");
+        textParts.push(block.text);
+      }
+    }
+    const text = textParts.join("\n");
     // shortcut: observed preamble shape; reverify these markers when Affinity changes its SDK prose.
     assert.ok(/JavaScript SDK for the Affinity(?: by Canva)? application/i.test(text) &&
       /require\s*\(\s*['"]\/document(?:\.js)?['"]\s*\)/.test(text) &&
@@ -167,25 +307,30 @@ export async function checkInstalledConnection(root, configuration, timeoutMs = 
     failure = error;
   } finally {
     clearTimeout(overallTimer);
+    if (!failure) stage = "cleanup";
     closing = true;
     child.stdin.end();
     let exit = await waitForClose(2000);
     if (!exit) {
       child.kill("SIGKILL");
       exit = await waitForClose(2000);
-      if (!failure) stage = "cleanup";
-      failure ||= new Error(exit ? "Proxy did not exit cleanly on stdin EOF" : "Proxy cleanup failed");
+      cleanupError = new Error(exit ? "Proxy did not exit cleanly on stdin EOF" : "Proxy cleanup failed");
     } else if (exit.code !== 0) {
-      failure ||= new Error("Proxy exited unsuccessfully");
+      cleanupError = new Error("Proxy exited unsuccessfully");
     }
   }
-  failure ||= fatalError;
-  if (buffer.length) failure ||= new Error("Incomplete proxy output after close");
   const fallback = stderr.includes("Affinity discovery unavailable; using fallback tools:");
-  if (fallback && !failure) {
-    stage = "tools/list";
-    failure = new Error("Discovery used fallback tools; online discovery was not verified");
+  if (fallback) {
+    const diagnostic = "Discovery used fallback tools; online discovery was not verified";
+    if (failure) {
+      failure.message += " (" + diagnostic + ")";
+    } else {
+      stage = "tools/list";
+      failure = new Error(diagnostic);
+    }
   }
+  failure ||= fatalError || cleanupError;
+  if (buffer.length) failure ||= new Error("Incomplete proxy output after close");
   if (failure) throw Object.assign(failure, { stage });
   return {
     status: "PASS", pluginRoot, configuration, pluginVersion: manifest.version,

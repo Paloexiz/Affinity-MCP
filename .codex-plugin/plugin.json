@@ -1,6 +1,6 @@
 {
   "name": "affinity-mcp",
-  "version": "0.5.4",
+  "version": "0.6.0",
   "description": "Connect to Affinity by Canva's local MCP server for SDK scripting and document previews.",
   "author": {
     "name": "Paloexiz",
@@ -17,6 +17,7 @@
         "skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs"
       ],
       "cwd": ".",
+      "tool_timeout_sec": 30,
       "env": {
         "AFFINITY_MCP_BASE_URL": "http://localhost:6767",
         "AFFINITY_MCP_PROTOCOL_VERSION": "2025-11-25"
@@ -25,7 +26,7 @@
   },
   "interface": {
     "displayName": "Affinity MCP",
-    "shortDescription": "Control Affinity through its local MCP server.",
+    "shortDescription": "Script and preview in Affinity",
     "developerName": "Paloexiz",
     "category": "Productivity",
     "websiteURL": "https://github.com/Paloexiz/Affinity-MCP",
@@ -37,7 +38,7 @@
       "Local",
       "Automation"
     ],
-    "brandColor": "#9CFF65",
+    "brandColor": "#72BC44",
     "composerIcon": "./assets/affinity-mcp-icon.svg",
     "logo": "./assets/affinity-mcp-icon.svg",
     "logoDark": "./assets/affinity-mcp-icon.svg",

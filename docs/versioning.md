@@ -125,7 +125,7 @@ node scripts/check-links.mjs --root . --production-root "<exported-production-di
 - [Codex 清单](../.codex-plugin/plugin.json)、[Claude Code/ZCode 清单](../.claude-plugin/plugin.json)、[共用市场条目](../.claude-plugin/marketplace.json)和 [Antigravity 清单](../.antigravity-plugin/plugin.json)必须使用同一个完整版本。
 - [代理](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)里的 `clientInfo.version` 和 `serverInfo.version` 必须是同一个版本；MCP 协议日期不跟着变。
 - [文档入口](README.md)、[架构说明](architecture.md)、[SDK 版本身份表](sdk/README.md#version-identity)和两份 CHANGELOG 的现行版本标题要一起更新。待交付候选放在英文 `Unreleased` / 中文“未发布”分组，已交付版本放在实际日期分组。根目录中英文 README 的渠道和安装说明也要一致；它们不重复写当前版本号。
-- 历史 SDK 观察、真实安装身份和已发布日志保持原值和原有证据边界。明确授权的源码重编号只更新对应的源码身份和链接，并标明这是映射，不能冒充当时实际加载的版本，也不做全仓字符串替换。
+- 历史 SDK 观察、真实安装身份，以及已发布日志的版本号、UTC 交付日期、无变化标记与事实/证据边界保持原值；仅在用户明确授权且不改变上述事实、边界与时间线的前提下，允许对 `CHANGELOG*.md` 历史正文作措辞精简或澄清，且不回改历史 tag 或已公开的 GitHub Release。明确授权的源码重编号只更新对应的源码身份和链接，并标明这是映射，不能冒充当时实际加载的版本，也不做全仓字符串替换。
 
 在开发 checkout 用[版本更新脚本](../scripts/set-version.mjs)写入已选定的目标版本，`--stable` 指向已确认的生产基准提交：
 

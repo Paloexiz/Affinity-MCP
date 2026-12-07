@@ -79,7 +79,7 @@ test('general and changelog scopes are independent and repeat once per new turn'
     const log = {file_path:i === 0 ? 'CHANGELOG.md' : 'CHANGELOG.zh-cn.md'};
     const general = () => edit(root,'PostToolUse','Write',file,turn);
     const changelog = () => edit(root,'PostToolUse','Edit',log,turn);
-    if (i % 2) assert.match(context(changelog()), /Previously/);
+    if (i % 2) assert.match(context(changelog()), /随版交付/);
     const guidance = context(general());
     assert.match(guidance,/docs\/sdk\/verification.md/);
     assert.match(guidance,/docs\/versioning.md/);

@@ -13,6 +13,14 @@
   <a href="#privacy-and-terms">Privacy and terms</a>
 </p>
 
+## Why use this plugin
+
+Turning on **Enable Affinity MCP** in Affinity Settings only starts a local HTTP+SSE server (exposing script execution and built-in SDK docs); it does not register the server in AI clients or provide task-oriented workflow conventions and tested limits. This plugin fills the gap:
+
+- **Ready-to-use client setup and local proxy**: Ships plugin configs for Codex, ZCode, Claude Code, and Google Antigravity, plus a bundled Node.js stdio proxy bridging to Affinity's local HTTP+SSE endpoint with preset timeout configs, structured failure diagnostics, and aborting in-flight requests on disconnect.
+- **Sample-tested Skill workflows and known limits**: Because Affinity's MCP exposes a general scripting gateway rather than individual design tools, raw connections are prone to trial-and-error and destructive mistakes. The bundled Skill and references organize sample-tested workflows for typography, page geometry, and exports alongside documented pitfalls and limits (such as unsaved-work loss on async close, clearing a text flow when unlinking the front frame, and bleed or overflow checks).
+- **Non-destructive local helpers**: Includes a read-only [connection smoke test](#check-a-real-installed-connection) script and a standalone Bleed/Trim/Margin [inspection preview guide](skills/affinity-mcp/references/inspection-preview.md) for troubleshooting and layout checks.
+
 <a id="quick-start"></a>
 <a id="get-started"></a>
 

@@ -13,6 +13,14 @@
   <a href="#隐私与条款">隐私与条款</a>
 </p>
 
+## 为什么还需要这个插件
+
+Affinity 设置里的 **Enable Affinity MCP** 只在本机启动 HTTP+SSE 服务端（提供脚本执行与内置 SDK 文档），不会自动完成 AI 客户端接入，也缺少面向实际设计任务的操作约定与实测限制说明。本插件补齐了其余部分：
+
+- **开箱即用的客户端配置与本地代理**：提供适用于 Codex、ZCode、Claude Code 和 Google Antigravity 的插件配置，并通过随包 Node.js stdio 代理桥接 Affinity 的本地 HTTP+SSE 服务，提供预设超时配置、结构化故障阶段诊断与连接失效时中止在途请求。
+- **按实测样本整理的 Skill 指引与已知限制**：Affinity 的 MCP 主要通过脚本网关执行操作，AI 直连容易盲试或误伤稿件。随包 Skill 与参考文档整理了按实测样本验证的排版、页面几何与导出配方，以及已知踩坑点与限制（例如异步关闭丢弃未保存内容、链首断链清空整条文本流、出血与溢出核验）。
+- **免改稿的本地自检与检查图工具**：附带只读的[连接冒烟测试](#检查真实安装连接)脚本，以及独立的出血/裁切/页边距（Bleed/Trim/Margin）[检查图指引](skills/affinity-mcp/references/inspection-preview.md)，方便排查连接问题与核对版式。
+
 <a id="快速开始"></a>
 <a id="开始使用"></a>
 

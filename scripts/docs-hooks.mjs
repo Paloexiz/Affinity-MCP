@@ -221,7 +221,7 @@ function reminders(root, input, files, temp, now) {
         if (files.some(name => name.startsWith(skill))) notes.push('随包 Skill 变更需要递增开发版本时，按 docs/versioning.md 同步版本与双语 CHANGELOG。');
       }
       if ((checkVersion || logs) && claim('changelog')) notes.push(
-        '版本声明有变化时，按 docs/versioning.md 核对 10 处版本同步。编辑双语 CHANGELOG 前必读 docs/changelog.md，对照本批实际 diff 核对分类、覆盖度、双语语义与脱敏边界，操作变化写清「原先……，现在……」/ “Previously …, and … now …”。涉及正式日志副本时用 node scripts/build-release-changelog.mjs --check 核对。');
+        '版本声明有变化时，按 docs/versioning.md 核对 10 处版本同步。编辑双语 CHANGELOG 前必读 docs/changelog.md，对照本批实际 diff 核对分类、覆盖度、双语语义与脱敏边界，只记随版交付的用户可见变化，按需交代前后差异并保持简洁。涉及正式日志副本时用 node scripts/build-release-changelog.mjs --check 核对。');
       if (notes.length) output = sent(input.hook_event_name, notes.join('\n'));
     }
     db.exec('COMMIT');

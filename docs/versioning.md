@@ -58,7 +58,7 @@
 node scripts/export-production.mjs --commit <confirmed-development-commit-SHA> --output "<new-production-dir>"
 ```
 
-脚本读取该提交的 Git 对象，包括允许清单、生产忽略规则、正式日志和 README。两份 README 的版本规则链接固定到同一 SHA。只接受稳定格式且双语正式副本与全量日志相符的快照。导出保留复制文件的原始字节，在支持 POSIX 权限的文件系统上还保留 Git 可执行位，再检查目录内容、安装引用、日志字节及正式版本。已有目标目录会被拒绝。远端 SHA 的核对、生产分支同步和发布仍按授权分别执行。
+脚本读取该提交的 Git 对象，包括允许清单、生产忽略规则、正式日志和 README。两份 README 中指向 `docs/versioning.md` 或 `./docs/versioning.md` 的链接固定到同一 SHA。导出按实际链接目标处理带标题、尖括号、引用定义及 HTML 的写法，保留原锚点、标题、链接文字和代码示例。所有生产 Markdown 文档都按源文和 GitHub Flavored Markdown 渲染结果核对本地链接。只有两份根 README 的版本指南链接可在导出时固定到开发提交。导出后的目录复查拒绝指向开发专属文件的相对链接。只接受稳定格式且双语正式副本与全量日志相符的快照。导出保留复制文件的原始字节，在支持 POSIX 权限的文件系统上还保留 Git 可执行位，再检查目录内容、安装引用、日志字节及正式版本。脚本先备齐输出内容，再独占创建目标目录。已有目录会被拒绝。写入或后置检查失败时，脚本报告并保留未完成的目录，以保护并发写入的文件。仅使用成功返回的导出结果。远端 SHA 的核对、生产分支同步和发布仍按授权分别执行。
 
 独立复查导出目录时，使用与源提交内容一致的开发 checkout：
 
@@ -133,7 +133,7 @@ node scripts/check-links.mjs --root . --production-root "<exported-production-di
 node scripts/set-version.mjs --version <target-version> --stable <confirmed-production-commit>
 ```
 
-脚本先检查现行声明一致、目标格式及递增关系，再更新四处清单、代理的两处版本和三份文档的四处现行声明。转正时目标须与当前开发候选同 core。对同一版本重复执行会返回空的更新清单。写入错误会触发回滚。如果进程中断或并发编辑阻止回滚，先检查工作树和 `.affinity-version-update/` 内的原件，确认恢复并清理该目录后再重试。双语 CHANGELOG 由维护者根据实际差异撰写，正式副本按[生成规则](changelog.md#changelog-release-files)更新。日志就绪后再运行[静态和交付增量检查](#两类检查)，同时核对所选基准与实际交付。
+脚本先检查现行声明一致、目标格式及递增关系，再更新四处清单、代理的两处版本和三份文档的四处现行声明。写入共用市场清单时，只更新唯一插件条目的 `plugins[0].version`。市场自身的版本（如 `metadata.version`）独立保留。转正时目标须与当前开发候选同 core。普通更新的目标与现行版本一致时，校验通过后返回空的更新清单。带 `--withdraw-from` 的重试另须核对撤回基准。写入错误会触发回滚。如果进程中断或并发编辑阻止回滚，先检查工作树和 `.affinity-version-update/` 内的原件，确认恢复并清理该目录后再重试。双语 CHANGELOG 由维护者根据实际差异撰写，正式副本按[生成规则](changelog.md#changelog-release-files)更新。日志就绪后再运行[静态和交付增量检查](#两类检查)，同时核对所选基准与实际交付。
 
 Codex 的提交检查要求版本字符串非空、是语义化版本、最长 64 个字符，见[官方清单错误说明](https://developers.openai.com/plugins/deploy/submission-errors#plugin-manifest-errors)。Claude Code 的显式版本参与缓存更新，插件清单里的版本优先于市场条目；ZCode 用市场条目的版本判断是否更新，用插件清单读取已安装版本；Antigravity 清单遵循[官方清单 schema](https://antigravity.google/schemas/v1/plugin.json)。所以本仓库保留这四处并校验一致，不能只更新其中一处。参考：[Claude Code 版本字段](https://code.claude.com/docs/en/plugins/manifest-reference#version)、[Claude Code 更新说明](https://code.claude.com/docs/en/plugins/host-marketplace#release-a-new-version)、[ZCode 插件管理](https://zcode.z.ai/en/docs/plugin#manage-plugins)、[Antigravity 插件构建](https://antigravity.google/docs/build-plugins)。
 
@@ -147,6 +147,8 @@ Codex 的提交检查要求版本字符串非空、是语义化版本、最长 6
 node scripts/check-version.mjs --channel development
 node --test scripts/check-version.test.mjs
 ```
+
+双语开发日志的未发布分组按文件校验。英文用 `## Unreleased`，中文用 `## 未发布`。现行开发版本在未发布分组或日期分组中均从行首写成 `### 版本号`。只有一份日志的历史快照沿用单日志读回规则。
 
 改变软件并递增版本的开发交付，还要运行交付增量检查。它要求 **Git 2.45+**，以及**已由维护者确认**的两个本地提交：上一改变软件的交付和正式基准。下面的占位符要替换为确认后的完整提交 SHA：
 
@@ -165,7 +167,7 @@ node scripts/check-version.mjs --channel stable
 node scripts/check-version.mjs --channel stable --from <confirmed-production-commit>
 ```
 
-同步 `main` 时，从开发 checkout 用检查器显式指定 `--root <production-tree>`，参数为 `--channel stable --from <previous-production-commit>`；被检查的 Git 仓库必须包含基准对象。正式候选要求四份清单和两个代理声明一致，并且有与稳定版本匹配、日期有效的本版 CHANGELOG 条目。开发树转正时还要核对现行文档身份；生产树可以不含 `docs/`，但只要存在这个目录，身份声明就必须完整且一致。当前开发版本的未发布标题要移除；没有待交付内容时，连“未发布”分组一起省略。为了只读核验已发布的旧树，检查器仍接受历史空分组、旧式 `[Unreleased]` 和“版本 + 日期”合并标题；新日志统一用日期分组。检查器只验证元数据，不查询也不确认真实发布日期、远端发布状态或目标可见性。
+同步 `main` 时，从开发 checkout 用检查器显式指定 `--root <production-tree>`，参数为 `--channel stable --from <previous-production-commit>`；被检查的 Git 仓库必须包含基准对象。正式候选要求四份清单和两个代理声明一致，且双语 CHANGELOG 中按正文顺序出现的首个正式条目须与清单版本一致，本版条目须唯一并有有效日期。版本标题须位于正文顶层，误嵌在列表等区块中的版本标题会导致检查失败。开发树的全量日志可保留日期分组下的开发历史，所有正式条目均不得高于清单版本。独立检查不含 `docs/` 的生产快照时，历史开发条目的主、次、修订版本也不得超前。新导出的生产日志只包含正式条目。“未发布”和日期分组都须使用顶层二级标题，稳定检查会拒绝仍在“未发布”下的开发候选。开发树转正时还要核对现行文档身份；生产树可以不含 `docs/`，但只要存在这个目录，身份声明就必须完整且一致。当前开发版本的未发布标题要移除；没有待交付内容时，连“未发布”分组一起省略。为了只读核验已发布的旧树，检查器仍接受开头的空“未发布”分组（含 `[Unreleased]`、`[未发布]`）和旧式“版本 + 日期”合并标题，包括版本号带链接或加粗的写法。历史空分组可含空白、引用定义或完整的普通 HTML 注释，包括正文中带 `--from` 等命令行选项的注释。组内出现可见正文、分类或其他子标题时，需要有对应的版本条目。已有的“日期待核实”分组可以保留历史开发条目。新日志统一用日期分组。检查器只验证元数据，不查询也不确认真实发布日期、远端发布状态或目标可见性。
 
 
 静态版本检查核对日志的版本、日期及双语结构。开发仓库每批交付前还须运行以下命令，检查本地文档链接、安装引用、生产文件范围及双语日志正文。
@@ -215,4 +217,12 @@ node scripts/check-links.mjs
 
 - 尚未发布的候选可以只调整双语全量日志中的正式版本日期，版本号不变；日期修订后重新生成两份正式副本，副本只反映该条目的日期归属调整。
 - 需要修复缺陷时保持同一 core，退回最近一次转正前开发编号的下一个 `dev.N`；`main`、正式 tag 或公开 Release 任一已交付后，不得回改。
+
+  撤回前先核对远端 `main`、正式标签及公开 Release，确认首次交付尚未发生。把已确认的生产基准和转正前最后一个开发版本的提交传给版本更新脚本：
+
+  ```shell
+  node scripts/set-version.mjs --version <core-dev.N> --stable <confirmed-production-commit> --withdraw-from <last-pre-promotion-development-commit>
+  ```
+
+  脚本核对第一父提交历史、同一 core 和连续序号，允许转正后已有日期修订。本地可见的正式标签或已达到该版本的 `origin/main` 也会阻止撤回。工具仅读取本地对象，远端发布状态须按上面的交付规则独立确认。写入版本声明后，按下项处理双语日志。撤回改动尚未提交时可用原命令重试。提交新的开发版本后，原 `--withdraw-from` 基准已过期，再次核对同一版本时省略该选项。
 - 撤回尚未正式交付的候选、从双语全量日志移除对应正式条目时，也须重新生成两份正式副本；不改写已经正式交付的历史。

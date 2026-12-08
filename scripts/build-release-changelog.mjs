@@ -2,7 +2,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { checkBilingualChangelogs, parseVersion } from "./check-version.mjs";
+import { Lexer } from "./vendor/marked/marked.mjs";
+import { changelogVersionEntries, checkBilingualChangelogs, parseVersion } from "./check-version.mjs";
 
 export const releaseFiles = new Map([
   ["CHANGELOG.md", "CHANGELOG.release.md"],
@@ -37,14 +38,21 @@ function validateSummary(body, format, version) {
       else if (!hasItem || !/^\s+\S/.test(line)) throw new Error(`Invalid release entry for ${version}.`);
     }
     if (!hasItem) throw new Error(`Empty release category for ${version}.`);
+    // An indented line can render as a separate heading, even after a valid bullet.
+    const blocks = Lexer.lex(lines.join("\n"));
+    if (blocks.some(token => token.type !== "list" && token.type !== "space")) {
+      throw new Error(`Invalid release entry for ${version}.`);
+    }
   }
 }
 
 function stableHistory(text, format) {
+  const renderedEntries = changelogVersionEntries(Lexer.lex(text));
+  const sourceEntries = [];
   const [intro, ...groups] = text.replaceAll("\r\n", "\n").split(/^## /m);
   const [title, ...preamble] = intro.split("\n");
   if (title !== format.title) throw new Error("Unexpected CHANGELOG title.");
-  if (preamble.some(line => /^#{1,6}(?:\s|$)/.test(line))) throw new Error("CHANGELOG version or section outside a date group.");
+  if (Lexer.lex(preamble.join("\n")).some(token => token.type === "heading")) throw new Error("CHANGELOG version or section outside a date group.");
   const output = [format.title];
   const versions = new Set();
   const dates = new Set();
@@ -68,7 +76,9 @@ function stableHistory(text, format) {
     dates.add(date);
     const stable = [];
     for (const entry of entries) {
-      const [version, ...lines] = entry.split("\n");
+      const [heading, ...lines] = entry.split("\n");
+      const version = heading.trimEnd();
+      sourceEntries.push({ version, date: date === format.pending || date === format.unknown ? undefined : date, pending: date === format.pending });
       const channel = version.includes("-dev.") ? "development" : "stable";
       parseVersion(version, channel);
       if (versions.has(version)) throw new Error(`Duplicate CHANGELOG version: ${version}.`);
@@ -93,6 +103,11 @@ function stableHistory(text, format) {
       stable.push(`### ${version}\n\n${body}`);
     }
     if (stable.length) output.push(`## ${date}`, ...stable);
+  }
+  // Every version heading in the Markdown must belong to a group consumed by the generator.
+  if (renderedEntries.length !== sourceEntries.length || renderedEntries.some((entry, i) =>
+    entry.version !== sourceEntries[i].version || entry.date !== sourceEntries[i].date || Boolean(entry.pending) !== sourceEntries[i].pending)) {
+    throw new Error("CHANGELOG version headings must match their source date groups.");
   }
   for (const version of unconfirmedEmptyReleases) {
     if (changedDevelopmentCores.has(version)) throw new Error(`Review ${version}: its development batches list changes. Summarize what shipped or add a release-net-zero reason.`);

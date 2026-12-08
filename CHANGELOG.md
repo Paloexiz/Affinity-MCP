@@ -2,6 +2,18 @@
 
 English | [简体中文](CHANGELOG.zh-cn.md)
 
+## Unreleased
+
+### 0.6.1-dev.1
+
+#### Changed
+
+- For multi-page Layout spreads, the bundled Skill now distinguishes spread-relative and document-wide page indices and limits boundary estimates to contiguous, horizontally arranged rectangular pages, using known dimensions or a fold template as a cross-check. It reports measured content insets separately and marks native trim, margins, or bleed as unknown wherever a reading cannot be tied to the target page.
+
+#### Fixed
+
+- Fixed the connection checker reporting a pass when the SDK preamble included an image block with missing or incorrectly typed data or MIME type.
+
 ## 2026-12-07
 
 ### 0.6.0

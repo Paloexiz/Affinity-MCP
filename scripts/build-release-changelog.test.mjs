@@ -117,6 +117,19 @@ test("both languages enforce category order and allow skipped categories", () =>
   assert.throws(() => build(en.toReversed(), zh.toReversed()), /Invalid release category for 1\.0\.1/);
 });
 
+test("unconsumed headings in the preamble cannot disappear from a formal history", () => {
+  for (const prefix of [
+    "- Entry\n\n  ## 1.2.0",
+    "- Entry\n\n  1.2.0\n  ---",
+    "- Entry\n\n  ## 2030-01-01",
+    "<h3>1.2.0</h3>",
+    " ### 1.2.0",
+  ]) {
+    const read = path => (path === "CHANGELOG.md" ? english : chinese).replace(/^## /m, prefix + "\n\n## ");
+    assert.throws(() => buildReleaseChangelogs(read), /nested|top-level date group|HTML headings|outside a date group|source date groups/);
+  }
+});
+
 test("both full histories explain a no-change release after user-visible development work", () => {
   const en = english.replace("#### Fixed\n\n- Preserve text when saving.", "No user-visible changes.");
   const zh = chinese.replace("#### 修复\n\n- 保存时保留文字。", "无用户可见变更。");

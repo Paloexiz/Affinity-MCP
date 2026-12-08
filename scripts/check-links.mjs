@@ -1,4 +1,6 @@
 import { Lexer, Tokenizer } from "./vendor/marked/marked.mjs";
+import { scanHtml, scanMarkdownHtml } from "./html-tags.mjs";
+import { decodeHTMLAttribute } from "./vendor/parse5/tokenizer.mjs";
 import { readFileSync, lstatSync, readdirSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { posix, resolve, join } from "node:path";
@@ -66,7 +68,7 @@ class CheckedTokenizer extends Tokenizer {
 }
 
 function documentReferences(text, source) {
-  const links = [], anchors = new Set(), headingSuffixes = new Map();
+  const links = [], renderedLinks = [], anchors = new Set(), headingSuffixes = new Map();
   function addHeading(token) {
     // Use the source spelling for both styles. Marked's token.text strips whitespace used by existing fragment URLs.
     const atx = /^ {0,3}#{1,6}(?=\s|$)/.exec(token.raw);
@@ -91,48 +93,26 @@ function documentReferences(text, source) {
   function recordAnchor(name, value) {
     if (value && /^(?:id|name)$/i.test(name)) anchors.add(value);
   }
-  function scanHtml(fragment, rawEnd, record) {
-    const tags = /<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|<\?[\s\S]*?(?:\?>|$)|<(\/?)([A-Za-z][^\s/<>"'\x00=]*)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/g;
-    for (;;) {
-      if (rawEnd) {
-        rawEnd.close.lastIndex = tags.lastIndex;
-        if (!rawEnd.close.test(fragment)) return rawEnd;
-        tags.lastIndex = rawEnd.close.lastIndex;
-        rawEnd = undefined;
-      }
-      const tag = tags.exec(fragment);
-      if (!tag) return;
-      if (tag[1] !== "") continue;
-      const attrs = /\s+([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
-      for (const attr of tag[0].matchAll(attrs)) {
-        record(attr[1], attr[2] ?? attr[3] ?? attr[4] ?? "");
-      }
-      if (/^(?:script|style|textarea|title)$/i.test(tag[2])) {
-        rawEnd = { name: tag[2].toLowerCase(), close: new RegExp("</" + tag[2] + "\\s*>", "ig") };
-      }
-    }
-  }
   // Source links follow Markdown block boundaries. A textarea can hide targets in later paragraphs of its container.
   let textarea;
   function visit(tokens, inlineState = {}, container = tokens) {
     for (const token of tokens) {
       if (token.type === "html") {
-        const linkEnd = scanHtml(token.raw, token.block ? undefined : inlineState.rawEnd, recordLink);
-        const anchorEnd = scanHtml(token.raw, textarea?.end ?? (token.block ? undefined : inlineState.anchorEnd), recordAnchor);
-        if (anchorEnd !== textarea?.end) {
-          textarea = anchorEnd?.name === "textarea" ? { end: anchorEnd, container } : undefined;
-        }
+        const linkState = scanHtml(token.raw, token.block ? undefined : inlineState.links, recordLink);
+        const anchorState = scanHtml(token.raw, textarea?.state ?? (token.block ? undefined : inlineState.anchors), recordAnchor);
+        if (anchorState?.rawTag !== "textarea") textarea = undefined;
+        else if (anchorState !== textarea?.state) textarea = { state: anchorState, container };
         if (!token.block) {
-          inlineState.rawEnd = linkEnd;
-          inlineState.anchorEnd = textarea ? undefined : anchorEnd;
+          inlineState.links = linkState;
+          inlineState.anchors = textarea ? undefined : anchorState;
         }
         continue;
       }
       if (token.type === "image") {
-        if (!inlineState.rawEnd) links.push(token.href);
+        if (!inlineState.links?.rawTag) links.push(token.href);
         continue; // The description is rendered as plain alt text.
       }
-      if (!inlineState.rawEnd) {
+      if (!inlineState.links?.rawTag) {
         if (token.type === "missingReference") fail("Unresolved link reference: " + token.label + ".");
         if (token.type === "link" && token.raw.startsWith("[")) links.push(token.href);
         if ((token.type === "codespan" && token.raw.includes("\n")) ||
@@ -140,7 +120,7 @@ function documentReferences(text, source) {
           fail("Unmatched or multiline inline code is unsupported; use fenced code.");
         }
       }
-      if (token.type === "heading" && !textarea && !inlineState.anchorEnd) addHeading(token);
+      if (token.type === "heading" && !textarea && !inlineState.anchors?.rawTag) addHeading(token);
       if (token.type === "list") {
         for (const item of token.items) visit(item.tokens);
       } else if (token.type === "table") {
@@ -163,8 +143,11 @@ function documentReferences(text, source) {
       ? text.replace(/^---[ \t]*\r?\n(?:[^\n]*\n)*?---[ \t]*(?:\r?\n|$)/, "")
       : text;
     visit(Lexer.lex(markdown, { gfm: true, tokenizer: new CheckedTokenizer() }));
+    scanMarkdownHtml(Lexer.lex(markdown), (name, value) => {
+      if (/^(?:href|src|xlink:href)$/i.test(name)) renderedLinks.push(value);
+    });
   }
-  return { links, anchors };
+  return { links, anchors, renderedLinks };
 }
 
 function documentReader(read) {
@@ -184,6 +167,78 @@ function target(source, url) {
   path = path ? posix.normalize(posix.join(posix.dirname(source), path)) : source;
   if (path === ".." || path.startsWith("../") || path.startsWith("/") || path.includes("\\") || /[\x00-\x1f]/.test(path)) fail(`Link outside repository in ${source}.`);
   return { path, fragment };
+}
+
+function documentTargets(source, { links, renderedLinks }) {
+  const targets = links.map(href => target(source, href)).filter(Boolean);
+  const counts = new Map();
+  for (const item of targets) {
+    const key = JSON.stringify(item);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  // GFM may expose extra local links or percent-encode a destination already counted in source.
+  for (const href of renderedLinks) {
+    const item = target(source, href);
+    if (!item) continue;
+    const key = JSON.stringify(item);
+    if (counts.get(key)) counts.set(key, counts.get(key) - 1);
+    else targets.push(item);
+  }
+  return targets;
+}
+
+function isVersioningGuide(source, href) {
+  return !/^(?:[a-z][a-z\d+.-]*:|\/)/i.test(href) && target(source, href)?.path === "docs/versioning.md";
+}
+
+export function pinReadmeVersioningLinks(markdown, source, url) {
+  const destinations = text => {
+    const { links, renderedLinks } = documentReferences(text, source);
+    return [...links, ...renderedLinks];
+  };
+  const pathOf = href => href.split(/[?#]/, 1)[0];
+  const original = destinations(markdown);
+  const paths = new Set(original.filter(href => isVersioningGuide(source, href)).map(pathOf));
+  if (!paths.size) fail(`Missing versioning guide link in ${source}.`);
+
+  // Marked supplies destinations but no source offsets. Probe each literal occurrence
+  // so examples, reference labels, titles and unrelated links retain their original bytes.
+  let probe = "affinityversioninglinkprobe";
+  const folded = markdown.toLowerCase(); // Markdown reference labels are case-insensitive.
+  while (folded.includes(probe) || original.some(href => pathOf(href) === probe)) probe += "x";
+  // Match Markdown escapes and the actual entity spellings present in HTML destinations.
+  const entities = new Map();
+  for (const [raw] of markdown.matchAll(/&(?:#(?:x[\da-f]+|\d+)|[a-z][\da-z]*);?/gi)) {
+    const char = decodeHTMLAttribute(raw);
+    if (char.length !== 1) continue;
+    if (!entities.has(char)) entities.set(char, new Set());
+    entities.get(char).add(RegExp.escape(raw));
+  }
+  const sourcePattern = path => Array.from(path, char => {
+    const literal = (/[!-/:-@[-`{-~]/.test(char) ? "\\\\?" : "") + RegExp.escape(char);
+    return entities.has(char) ? `(?:${[literal, ...entities.get(char)].join("|")})` : literal;
+  }).join("");
+  const spellings = [...paths].sort((a, b) => b.length - a.length).map(sourcePattern);
+  const linked = markdown.replace(new RegExp(spellings.join("|"), "g"), (path, offset) => {
+    const marked = markdown.slice(0, offset) + probe + markdown.slice(offset + path.length);
+    try {
+      const after = destinations(marked);
+      if (after.length !== original.length) return path;
+      let changed = false;
+      for (const [i, href] of after.entries()) {
+        const before = original[i];
+        if (href === before) continue;
+        const beforePath = pathOf(before);
+        if (!paths.has(beforePath) || href !== probe + before.slice(beforePath.length)) return path;
+        changed = true;
+      }
+      if (changed) return url;
+    } catch { /* Changing a reference label can temporarily make the reference unresolved. */ }
+    return path;
+  });
+  const expected = original.map(href => paths.has(pathOf(href)) ? url + href.slice(pathOf(href).length) : href);
+  if (JSON.stringify(destinations(linked)) !== JSON.stringify(expected)) fail(`Could not pin the versioning guide link in ${source}.`);
+  return linked;
 }
 
 function safeFile(root, path) {
@@ -226,7 +281,7 @@ export function checkLinks(root, { production = true, productionRoot } = {}) {
   const documents = files.filter(path => /\.(?:md|html)$/i.test(path));
   for (const source of documents) {
     safeFile(root, source);
-    const targets = readDocument(source).links.map(url => target(source, url)).filter(Boolean);
+    const targets = documentTargets(source, readDocument(source));
     for (const { path, fragment } of targets) {
       safeFile(root, path);
       if (!available(path)) fail(`Local link is not trackable: ${source} -> ${path}.`);
@@ -298,7 +353,7 @@ export function checkProductionReferences(read, entries, { allowReadmeDevelopmen
   const outputs = new Set(entries.map(entry => entry.path));
   const inPackage = path => path === "." || path === "./" || outputs.has(path) || [...outputs].some(file => file.startsWith(path.replace(/\/$/, "") + "/"));
   for (const { path: source, transform } of entries) {
-    const targets = /\.(?:md|html)$/i.test(source) ? readDocument(source).links.map(url => target(source, url)).filter(Boolean) : [];
+    const targets = /\.(?:md|html)$/i.test(source) ? documentTargets(source, readDocument(source)) : [];
     for (const { path, fragment } of targets) {
       if (allowReadmeDevelopmentLink && transform === "readme" && path === "docs/versioning.md") continue;
       if (!inPackage(path)) fail(`Production link requires a development file: ${source} -> ${path}.`);

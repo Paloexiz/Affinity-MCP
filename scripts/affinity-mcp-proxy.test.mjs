@@ -1305,6 +1305,9 @@ try {
       ...[null, 42, [], { text: privateText }, { type: 42 }, { type: "" }, { type: " " }].map(block => [
         "normal", [{ type: "text", text: preambleText }, block], "FAIL tools/call: Invalid preamble content block",
       ]),
+      ...[{ mimeType: "image/jpeg" }, { data: privateText }, { data: 123, mimeType: "image/jpeg" }, { data: privateText, mimeType: null }].map(fields => [
+        "normal", [{ type: "text", text: preambleText }, { type: "image", ...fields }], "FAIL tools/call: Invalid preamble image content",
+      ]),
       ["connect_http", undefined, rpcFailure + "(phase=connect, outcome=not_submitted) (" + fallbackDiagnostic + ")"],
       ["endpoint_invalid", undefined, rpcFailure + "(phase=endpoint, outcome=not_submitted) (" + fallbackDiagnostic + ")"],
       ["smoke_post_failure", undefined, rpcFailure + "(phase=post, outcome=unknown)"],

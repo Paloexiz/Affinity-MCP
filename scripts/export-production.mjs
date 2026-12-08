@@ -1,28 +1,35 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep, isAbsolute } from "node:path";
 import { parseArgs } from "node:util";
 import { checkReleaseChangelogs } from "./build-release-changelog.mjs";
-import { checkProductionTree, productionAllowlist } from "./check-links.mjs";
+import { checkProductionTree, pinReadmeVersioningLinks, productionAllowlist } from "./check-links.mjs";
 import { checkRepository, checkSnapshot } from "./check-version.mjs";
 
-export function writeProductionFiles(output, entries, commit, readBlob) {
+function prepareProductionFiles(entries, commit, readBlob) {
   const { repository } = JSON.parse(readBlob(".codex-plugin/plugin.json").bytes);
   if (new URL(repository).protocol !== "https:") throw new Error("Production README links require an HTTPS repository URL.");
   const url = `${repository}/blob/${commit}/docs/versioning.md`;
-  for (const { path, source, transform } of entries) {
+  return entries.map(({ path, source, transform }) => {
     let { bytes, mode } = readBlob(source);
     if (transform === "readme") {
-      const markdown = bytes.toString("utf8");
-      const linked = markdown.replace(/\]\(docs\/versioning\.md(?=[)#])/g, () => `](${url}`);
-      if (linked === markdown) throw new Error(`Missing versioning guide link in ${source}.`);
-      bytes = Buffer.from(linked);
+      bytes = Buffer.from(pinReadmeVersioningLinks(bytes.toString("utf8"), source, url));
     }
+    return { path, mode, bytes };
+  });
+}
+
+function writeFiles(output, files) {
+  for (const { path, mode, bytes } of files) {
     const target = join(output, path);
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, bytes, { flag: "wx", mode });
     chmodSync(target, mode);
   }
+}
+
+export function writeProductionFiles(output, entries, commit, readBlob) {
+  writeFiles(output, prepareProductionFiles(entries, commit, readBlob));
 }
 
 export function exportProduction(root, commit, destination) {
@@ -54,15 +61,16 @@ export function exportProduction(root, commit, destination) {
   checkSnapshot(read, path => path === "docs" || blobs.has(path), { channel: "stable" });
   checkReleaseChangelogs(read);
 
-  mkdirSync(output); // Claim a new directory exclusively before writing any files.
+  const files = prepareProductionFiles(entries, commit, readBlob);
+  mkdirSync(output);
   try {
-    writeProductionFiles(output, entries, commit, readBlob);
+    writeFiles(output, files);
     checkProductionTree(output, entries, path => readBlob(path).bytes);
     const { version } = checkRepository(output, { channel: "stable" });
     return { commit, version, output, files: entries.length };
   } catch (error) {
-    rmSync(output, { recursive: true, force: true });
-    throw error;
+    // Other processes may already own entries in the newly visible directory.
+    throw new Error(`Incomplete production export retained at ${output}: ${error.message}`, { cause: error });
   }
 }
 

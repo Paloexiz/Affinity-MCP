@@ -1,6 +1,6 @@
 # Affinity MCP 架构说明
 
-本页以仓库中的[代理源码](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)和插件清单为依据；当前插件标识 `0.6.0`。工作区改动不等于已发布新版本；SDK 操作在不同构建上的差异见 [SDK 索引](sdk/README.md)。
+本页以仓库中的[代理源码](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)和插件清单为依据；当前插件标识 `0.6.1-dev.1`。工作区改动不等于已发布新版本；SDK 操作在不同构建上的差异见 [SDK 索引](sdk/README.md)。
 
 ## 目标和边界
 
@@ -34,19 +34,24 @@ flowchart LR
 | [`skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs`](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs) | stdin 解析、请求路由、SSE 连接、响应关联、错误转发 | 不校验目标文档、不回滚 SDK 操作、不保存操作结果 |
 | [`scripts/affinity-mcp-proxy.test.mjs`](../scripts/affinity-mcp-proxy.test.mjs) | 模拟服务上的进程边界和打包配置回归 | 不证明真实 SDK 操作有效 |
 | [`scripts/check-version.mjs`](../scripts/check-version.mjs) 与[回归](../scripts/check-version.test.mjs) | 在显式指定的渠道下检查版本格式、现行声明是否同步，以及可选的 Git 基准增量检查 | 不决定产品影响级别，不发布版本，也不验证宿主缓存或安装渠道切换 |
-| [`scripts/set-version.mjs`](../scripts/set-version.mjs) | 按[版本规则](versioning.md#必须同步的位置)以锁目录和回滚保护同步更新四份清单、代理两处声明与三份文档现行版本（测试见[版本回归](../scripts/check-version.test.mjs)） | 不撰写双语 CHANGELOG，不决定影响级别，也不执行 Git 提交或推送 |
+| [`scripts/set-version.mjs`](../scripts/set-version.mjs) | 按[版本规则](versioning.md#必须同步的位置)以锁目录和回滚保护同步更新四份清单、代理两处声明与三份文档现行版本。市场清单只更新插件条目。撤回未发布的正式候选时还核对转正前的开发提交（见[版本回归](../scripts/check-version.test.mjs)） | 不撰写双语 CHANGELOG，不决定影响级别，也不执行 Git 提交或推送 |
 | [`scripts/export-production.mjs`](../scripts/export-production.mjs) 与[回归](../scripts/export-production.test.mjs) | 从已确认的固定开发提交 SHA 按生产允许清单导出干净生产目录，固定 README 版本规则链接并复核允许清单、日志字节与正式版本 | 不读取未提交工作区，不自动同步 `main`、打 tag 或发布 Release |
 | [正式版日志生成器](../scripts/build-release-changelog.mjs) | 校验两份全量日志的版本正文。每个版本按[双语日志规定的顺序](changelog.md#format)列出有条目的分类，可跳过空类；重复、倒序和未知分类均会失败。无变化标记与分类互斥。按日期提取正式版本并生成两份副本，开发仓库的默认链接检查也会校验这些副本 | 跨批次的取舍、兼容性影响及翻译含义由维护者复核 |
-| [`scripts/check-links.mjs`](../scripts/check-links.mjs)、[回归](../scripts/check-links.test.mjs)及[生产文件清单](../scripts/production-files.json) | 核对开发树的文档引用和生产文件来源。开发检查器使用仓库内固定的 [Marked 18.4.0](../scripts/vendor/marked/marked.mjs) 读取 Markdown 语法，再检查完整、折叠和快捷引用（含图片）的目标文件和锚点。[上游发布包](https://www.npmjs.com/package/marked/v/18.4.0)中的 ESM 与[许可证](../scripts/vendor/marked/LICENSE)仅供开发树使用，检查命令可直接离线运行。未使用的定义、普通方括号、转义的起始方括号、行内及围栏代码中的示例不会触发快捷引用检查。开发树与生产目录都从实际 HTML 开始标签读取 `id` 和 `name`。Markdown 缩进代码中的标签示例不会提供锚点，独立 HTML 文件中的缩进标签仍然有效。同一 Markdown 容器内，`<textarea>` 即使跨段，其内容也不提供锚点。检查器从结束标签之后继续收集锚点，仍按 Markdown 块边界检查来源链接。Markdown 的 ATX（`#`）和 Setext（`===`、`---` 下划线）标题共用片段命名规则，标题按出现顺序分配同页唯一的片段。遇到重名时从 `-1` 起跳过前面标题已占用的片段，包括标题文字中手写的数字后缀。`SKILL.md` 从开头成对 `---` 包围的 YAML 元数据之后开始检查 Markdown 正文。HTML 资源引用按 `href`、`src` 和 `xlink:href` 检查。导出目录检查包括文件集合、安装引用及两份日志与正式版副本的字节比对 | 其他安装文件的内容、开发提交来源与实际运行另行核验 |
+| [`scripts/check-links.mjs`](../scripts/check-links.mjs)、[回归](../scripts/check-links.test.mjs)及[生产文件清单](../scripts/production-files.json) | 检查 Markdown 引用（含图片）和 GFM 渲染后可见的本地链接。从 HTML 属性中选取链接 `href`、`src`、`xlink:href` 和锚点 `id`、`name`。导出目录另查生产文件集合、安装引用及正式日志字节 | 其他安装文件的内容、开发提交来源与实际运行另行核验 |
+| [`scripts/html-tags.mjs`](../scripts/html-tags.mjs) | 解析 HTML 片段或 GFM 渲染结果，通过回调提供开始标签名与属性，识别只含完整注释和空白的 HTML 片段。处理原始 HTML 的 GFM 标签过滤和无脚本模式下的 `noscript` 内容 | 链接目标由链接检查器核验，原生 `h1`–`h6` 是否使日志无效由版本检查器判定 |
 | [`skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs`](../skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs) | 指定安装副本后，核对所选清单和启动配置、代理版本、在线发现与 preamble | 不检查整包完整性或宿主 UI 加载的副本，也不验证 SDK 文档操作 |
 | [`skills/affinity-mcp/`](../skills/affinity-mcp/SKILL.md) | 单一 Skill 入口按任务组合五份参考页，分别处理文本与排版决策、脚本运行与写入安全、页面几何、预览检查和 SDK 操作配方 | 运行证据仍按应用构建和具体样本核对 |
 | [调框高度读回回归](../scripts/text-frame-resize.test.mjs) | 用内存桩运行[随包调框配方](../skills/affinity-mcp/references/sdk-verified.md#text-tool-choice-and-refit)，核对写后高度为有限数且绝对误差严格小于 `1e-7` | 真实应用中的调框、排文和渲染结果见[构建记录](sdk/3.3.3.5004-macos.md#text-frame-fit) |
 | [`inspection-preview.mjs`](../skills/affinity-mcp/scripts/inspection-preview.mjs) | 用已导出 PNG 和同次核验的几何生成独立 SVG 检查图，标出完整 Bleed、Trim 与启用的 Margin，以棋盘底显示原图透明区；仅用 Node 内置模块 | 不连接 Affinity、不写工程、不改代理；不是原生辅助线开关或自动印前验收，SVG 的本地渲染与宿主交付另行验证 |
 | `docs/` 中的公共技术文档与根目录 `AGENTS.md` | 架构、版本记录、脱敏技术摘要及维护约定 | 仅在开发分支维护，不进入生产安装树；不能引用被 Git 忽略的内容 |
-| `assets/sdk-evidence/` | 开发文档和检查图回归使用的公开合成图片、几何夹具，含三框接排、界面文字转换、资源包失真对照、单框溢出显示/隐藏对照及单框整数高度搜索样本 | 不属于运行依赖，不进入 `main` 或生产安装包；真实 SDK 样本的适用范围见各证据页，图片不能推导完整功能通过 |
+| `assets/sdk-evidence/` | 开发文档和检查图回归使用的公开合成图片、几何夹具，含三框接排、界面文字转换、资源包失真对照、单框溢出显示/隐藏对照、单框整数高度搜索样本，以及两张 [Layout 三页跨页的 JPEG](sdk/evidence/2026-12-07-layout-page-geometry.md) | 不属于运行依赖，不进入 `main` 或生产安装包；真实 SDK 样本的适用范围见各证据页，图片不能推导完整功能通过 |
 | 本地内部归档 | 原始问题、个人工作材料和实验原始输出 | 保持忽略，不作为 docs 的内容依赖或证据引用 |
 
-文本流、光学对齐、路径画笔、跨页排文与溢出对照的公开配图来自 Affinity 对合成文档的原生 PNG 导出。证据页分别注明配图的构建和导出状态，以及历史 MCP 渲染所用的编码；逐像素比较须对应同次采集的基线。
+开发检查工具随仓提供 [Marked 18.4.0 的 ESM](../scripts/vendor/marked/marked.mjs) 和[许可证](../scripts/vendor/marked/LICENSE)，来源为[上游发布包](https://www.npmjs.com/package/marked/v/18.4.0)。HTML 扫描使用 parse5 分词器，由 parse5-sax-parser 处理命名空间和分词模式。链接检查器从同一模块导入 entities 的解码函数，在固定 README 版本指南链接时识别 HTML 属性中的字符引用。三个包的版本、许可与重建方法见[随仓模块说明](../scripts/vendor/parse5/README.md)。
+
+链接检查跳过未使用的引用定义、普通及转义的方括号、行内和围栏代码示例，以及 `SKILL.md` 开头的 YAML 元数据。Markdown 缩进代码不提供锚点，独立 HTML 文件的缩进标签仍有效。同一 Markdown 容器内的 `textarea` 会隐藏内部锚点，跨段也从结束标签后恢复收集。ATX 和 Setext 标题按出现顺序分配同页唯一片段，重名时从 `-1` 起跳过已占用的后缀。
+
+文本流、光学对齐、路径画笔、跨页排文与溢出对照的配图来自 Affinity 原生 PNG 导出。MCP 渲染的 JPEG 包括[单框整数高度搜索的基线图](sdk/3.3.3.5004-macos.md#integer-height-search)和 [Layout 单页几何的两张跨页图](sdk/3.3.3.5004-macos.md#layout-page-geometry)。各证据页注明构建、配图来源及当时的对象状态，像素比较使用同次采集的基线。
 
 [开发忽略规则](../.gitignore)和[生产忽略模板](../scripts/production.gitignore)都排除本地 tracker 资料及以 `ai-agent-` 开头的临时文件和目录。[回归测试](../scripts/check-links.test.mjs)用 Git 分别验证两套规则，并核对公共文档和资源仍可跟踪。测试夹具的命名和清理见[文档维护](maintaining.md#写法约定)。
 
@@ -173,16 +178,16 @@ SSE 流按 LF、CRLF 或裸 CR 分行：遇 CR 立即结束当前行，紧随的
 
 开发参与平台包括 Windows、macOS 和 Linux；维护工具不能依赖个人机器路径，也不能只提供单一平台命令。[文档 hooks](hooks.md)采用跨平台 Node.js 实现，分别提供 PowerShell 和 POSIX 入口；启动时提供按任务阅读的索引并检查公开文本隐私，编辑事件按目标路径分别限频提示维护文档或版本与日志。跨平台验证命令及宿主覆盖边界见该页。
 
-版本检查只用 Node.js 内置模块，无额外依赖。静态模式核对四份清单（Codex、Claude Code/ZCode、共用市场条目和 Antigravity）及代理两处声明；开发渠道还要求文档四处身份完整一致。开发树若采用正式格式且有 `docs/`，也须同样完整同步；生产树可省略该目录。
+版本检查使用 Node.js 内置模块和[仓库随附的解析器](#仓库构成)，可离线运行。静态模式核对四份清单（Codex、Claude Code/ZCode、共用市场条目和 Antigravity）及代理两处声明；开发渠道还要求文档四处身份完整一致。开发树若采用正式格式且有 `docs/`，也须同样完整同步；生产树可省略该目录。
 
-CHANGELOG 的三级现行版本标题必须恰好匹配一个条目：待交付候选在“未发布”下，已交付版本在日期分组里。对已交付的开发版本和正式候选，检查器还核对日期日历有效性，但不确认实际发布事件。为只读核验旧树，检查器保留旧式日志标题的稳定版本检查；当前日志用日期分组和对应语言分类。
+开发与正式渠道共用 Markdown 标题解析。现行版本须恰好匹配一个顶层条目，待交付候选在“未发布”下，已交付版本在日期分组里。开发渠道还按[版本规则](versioning.md#两类检查)核对现行版本标题的源码写法和双语分组名称。围栏代码中的示例标题不参与版本计数或双语结构比较。对已交付的开发版本和正式候选，检查器还核对日期日历有效性，但不确认实际发布事件。为只读核验旧树，检查器保留旧式日志标题的稳定版本检查；当前日志用日期分组和对应语言分类。
 
-静态模式不调用 Git。显式 `--from` 或 `--stable` 的增量模式要求 Git 2.45 及以上，解析本地 commit、核对基准声明并检查数字递增。Git 调用以参数数组传入并带全局 `--no-replace-objects` 与 `--no-lazy-fetch`：以非递归 `ls-tree -z` 检查基准提交树中全部清单（`.codex-plugin/plugin.json`、`.claude-plugin/plugin.json`、`.claude-plugin/marketplace.json` 及存在时的 `.antigravity-plugin/plugin.json`）和代理路径的常规文件 blob（`100644`/`100755`），若目标路径为目录、符号链接等非常规条目直接失败；不存在 `.antigravity-plugin/plugin.json` 的历史基准按旧版三清单校验，存在该路径则必须读取并校验该清单，缺 blob、JSON 损坏或版本不一致都直接失败，不隐式取远端对象；旧版 Git 不支持这些选项也直接失败。检查失败不输出原始错误，也不自动 fetch、升级 Git 或更改引用。
+版本检查的静态模式不调用 Git。开发渠道的增量检查须同时指定 `--from` 与 `--stable`，正式渠道只指定 `--from`。增量检查要求 Git 2.45 及以上，用本地提交核对基准声明和版本递增。Git 调用以参数数组传入并带全局 `--no-replace-objects` 与 `--no-lazy-fetch`：以非递归 `ls-tree -z` 检查基准提交树中全部清单（`.codex-plugin/plugin.json`、`.claude-plugin/plugin.json`、`.claude-plugin/marketplace.json` 及存在时的 `.antigravity-plugin/plugin.json`）和代理路径的常规文件 blob（`100644`/`100755`），若目标路径为目录、符号链接等非常规条目直接失败；不存在 `.antigravity-plugin/plugin.json` 的历史基准按旧版三清单校验，存在该路径则必须读取并校验该清单，缺 blob、JSON 损坏或版本不一致都直接失败，不隐式取远端对象；旧版 Git 不支持这些选项也直接失败。检查失败不输出原始错误，也不自动 fetch、升级 Git 或更改引用。
 
 
 没有待交付内容时，省略英文 `Unreleased` / 中文“未发布”分组。检查器仍兼容历史空分组、中文标题和旧式 `[Unreleased]`，但拒绝重复分组。回归在开发与正式渠道下验证省略该分组的 LF/CRLF 日志及实际 CLI，并继续拒绝缺失日期、无效日期和重复版本条目。
 
-根目录 `CHANGELOG.md` 用英文，`CHANGELOG.zh-cn.md` 用简体中文。中文日志存在时，检查器逐项对照日期、版本、分类、各分类条数，以及独立成行的“无用户可见变更。”与英文对应标记的位置。正式渠道会拒绝任一日志中以“当前开发候选：”开头的旧声明。回归覆盖两个渠道、一侧漏标及标记跨版本错位。内容遗漏和翻译语义由人工核对。历史单日志快照仍可只读核验，完整插件安装夹具保留两份日志。
+根目录 `CHANGELOG.md` 用英文，`CHANGELOG.zh-cn.md` 用简体中文。中文日志存在时，检查器逐项对照日期、版本、分类、各分类条数，以及独立成行的“无用户可见变更。”与英文对应标记的位置。正式渠道会拒绝任一日志中以“当前开发候选：”开头的旧声明。独立注释块和引用定义中出现同样的文字时，仍按注释和定义处理。回归覆盖两个渠道、一侧漏标及标记跨版本错位。内容遗漏和翻译语义由人工核对。历史单日志快照仍可只读核验，完整插件安装夹具保留两份日志。
 
 正式格式回归还覆盖三种情况：开发树文档声明不一致、缺少部分必需文档、生产树整体省略 `docs/`。这样 `develop` 转正与随后同步的生产树可复用同一套正式检查，不放松版本、日期或增量约束。
 
@@ -216,7 +221,7 @@ SSE 回归覆盖 LF、裸 CR、跨读取边界的 CRLF、混合行结束符、�
 
 连接检查器用 Node 的 `import.meta.main` 区分“直接执行”和“作为模块导入”。回归通过真实 CLI 验证三套配置成功时的 JSON、无效参数的非零退出，以及导入时不运行检查。Windows 还覆盖指向同一入口的 namespaced 路径，避免因路径字符串不同而静默退出。[检查器](../skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs)、[Node.js 24 模块入口](https://nodejs.org/docs/latest-v24.x/api/esm.html#importmetamain)。
 
-读取 preamble 成功时，检查器逐块检查响应。每个内容块都必须是 JSON 对象，`type` 必须是至少包含一个非空白字符的字符串。即使其他块已含完整 preamble，混入空值、数字、数组或缺少类型的对象也会使检查以非零状态退出，并显示固定提示 `Invalid preamble content block`。文本块还必须提供字符串 `text`，否则提示 `Invalid preamble text content`。合法文本按顺序拼接，可以和图像等其他类型混排。三套启动配置的回归覆盖了这些输入，也核对了错误输出不会包含原始内容。非法数组文本样本另通过临时测试副本的 PID 和退出记录确认代理在 EOF 后正常退出。[测试](../scripts/affinity-mcp-proxy.test.mjs)、[MCP TextContent 定义](https://modelcontextprotocol.io/specification/2025-11-25/schema)。
+读取 preamble 成功时，检查器逐块检查响应。每个内容块都必须是 JSON 对象，`type` 必须是至少包含一个非空白字符的字符串。即使其他块已含完整 preamble，混入空值、数字、数组或缺少类型的对象也会使检查以非零状态退出，并显示固定提示 `Invalid preamble content block`。文本块还必须提供字符串 `text`，否则提示 `Invalid preamble text content`。图像块必须同时包含字符串 `data` 和 `mimeType`，字段缺失或类型错误时返回固定诊断 `Invalid preamble image content`。连接检查只核对图像字段类型，未解码图像或检查 MIME 类型的取值。合法文本按顺序拼接，可以和合法图像混排。三套启动配置的回归覆盖了这些输入，也核对了错误输出不会包含原始内容。非法数组文本样本另通过临时测试副本的 PID 和退出记录确认代理在 EOF 后正常退出。[测试](../scripts/affinity-mcp-proxy.test.mjs)、[MCP TextContent 与 ImageContent 定义](https://modelcontextprotocol.io/specification/2025-11-25/schema)。
 
 这些测试和夹具不能证明真实的 Affinity SDK 功能，也不等于真实市场安装或宿主加载验收；它们没有穷尽备用列表、30 秒 SSE 建连可能遇到的所有网络故障、权限配置或全部协议坏输入。SDK 证据由[构建记录](sdk/README.md)承担，新场景见[验证指南](sdk/verification.md)；不要把模拟服务通过写成“已适配全部功能”。
 

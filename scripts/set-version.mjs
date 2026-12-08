@@ -1,11 +1,11 @@
 import { chmodSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { baseline, planVersionUpdate } from "./check-version.mjs";
+import { baseline, planVersionUpdate, withdrawalBaseline } from "./check-version.mjs";
 
-export function setVersion(root, version, stableRef) {
+export function setVersion(root, version, stableRef, withdrawFrom) {
   root = realpathSync(root);
-  if (!version || !stableRef) throw new Error("Usage: set-version.mjs --version <target> --stable <confirmed-production-commit> [--root <checkout>]");
+  if (!version || !stableRef) throw new Error("Usage: set-version.mjs --version <target> --stable <confirmed-production-commit> [--withdraw-from <pre-promotion-commit>] [--root <checkout>]");
   const stable = baseline(root, stableRef, "stable");
   const lock = join(root, ".affinity-version-update");
   mkdirSync(lock, { mode: 0o700 });
@@ -23,7 +23,8 @@ export function setVersion(root, version, stableRef) {
       }
       return files.get(path).before;
     }
-    const changes = planVersionUpdate(read, version, stable.version);
+    const withdrawal = withdrawFrom === undefined ? undefined : withdrawalBaseline(root, withdrawFrom, version);
+    const changes = planVersionUpdate(read, version, stable.version, withdrawal);
     for (const [path, after] of changes) {
       const entry = files.get(path);
       entry.next = join(lock, path.replaceAll("/", "_"));
@@ -43,7 +44,7 @@ export function setVersion(root, version, stableRef) {
     for (const { file, after } of applied) {
       if (realpathSync(file) !== file || readFileSync(file, "utf8") !== after) throw new Error(`Version update readback failed: ${file}`);
     }
-    return { version, stable, updated: [...changes.keys()] };
+    return { version, stable, ...(withdrawal && { withdrawal }), updated: [...changes.keys()] };
   } catch (error) {
     for (const entry of applied.reverse()) {
       try {
@@ -60,7 +61,7 @@ export function setVersion(root, version, stableRef) {
 
 if (import.meta.main) {
   try {
-    const { values } = parseArgs({ options: { version: { type: "string" }, stable: { type: "string" }, root: { type: "string" } } });
-    console.log(JSON.stringify(setVersion(values.root ?? process.cwd(), values.version, values.stable)));
+    const { values } = parseArgs({ options: { version: { type: "string" }, stable: { type: "string" }, "withdraw-from": { type: "string" }, root: { type: "string" } } });
+    console.log(JSON.stringify(setVersion(values.root ?? process.cwd(), values.version, values.stable, values["withdraw-from"])));
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

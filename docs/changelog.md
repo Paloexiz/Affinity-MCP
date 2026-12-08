@@ -7,8 +7,8 @@
 
 按 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 的原则逐版归纳用户可见变化。日期分组、双语标题及生成规则按本仓库约定执行。
 
-- 开发树的两份全量日志分别以 `# Affinity MCP Changelog` 和 `# Affinity MCP 更新日志` 开头。二级日期标题按首次实际交付的 UTC 日期倒序排列，格式为 `## YYYY-MM-DD`。同日版本共用日期，三级标题写完整版本号。待交付开发候选放在顶部 `## Unreleased` / `## 未发布` 下，没有候选时省略分组。
-- 每版用四级标题按 Added、Changed、Fixed、Deprecated、Removed、Security 排列，对应中文“新增、变更、修复、废弃、移除、安全”。只列有条目的分类。
+- 开发树的两份全量日志分别以 `# Affinity MCP Changelog` 和 `# Affinity MCP 更新日志` 开头。二级日期标题按首次实际交付的 UTC 日期倒序排列，格式为 `## YYYY-MM-DD`。同日版本共用日期，三级标题写完整版本号。待交付开发候选放在顶部 `## Unreleased` / `## 未发布` 下，分组和 `### 版本号` 都从行首写起，条目归入对应版本。没有候选时省略分组。
+- 每版用四级标题按 Added、Changed、Fixed、Deprecated、Removed、Security 排列，对应中文“新增、变更、修复、废弃、移除、安全”。只列有条目的分类。日期、版本和分类使用顶层 Markdown 标题。列表条目可包含续行和围栏代码，条目内另起的标题会被拒绝。检查器会识别 GitHub Markdown 中的原生 HTML 标题元素，代码示例和注释里的字面标签可保留。
 - 旧版日期缺少证据时可归入 `Date unverified` / “日期待核实”。当前开发候选缺交付证据时保留未发布条目。已日期化的条目缺证据时保留原文并在核验报告中说明。按[日期收尾](versioning.md#development-date-closure)和[历史取证](versioning.md#historical-delivery-evidence)核对事件。正式候选按[发布流程](versioning.md#开发候选转为正式版本)预填计划日期并核实实际日期。
 - 已递增版本而无用户可见变化时，在版本下独立写 `No user-visible changes.` / “无用户可见变更。”，省略分类。纯维护批次保留现行版本和日志。历史单日志快照可按[版本检查规则](versioning.md#两类检查)只读核验。
 - 历史版本号、UTC 交付日期、无变化标记与事实/证据边界保持原值；仅在用户明确授权且不改变上述事实、边界与时间线的前提下，允许对 `CHANGELOG*.md` 历史正文作措辞精简或澄清，且不回改历史 tag 或已公开的 GitHub Release。

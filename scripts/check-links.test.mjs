@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkLinks, checkProductionReferences } from "./check-links.mjs";
+import { scanHtml } from "./html-tags.mjs";
 
 const cli = fileURLToPath(new URL("./check-links.mjs", import.meta.url));
 function fixture(t) {
@@ -178,7 +179,8 @@ test("HTML attribute values and image descriptions retain their rendering contex
     f.write(file, '<a title="<!-- comment" href="missing.md">x</a>');
     assert.throws(() => f.check(), /Missing local link\/source: missing.md/);
     f.write(file, '<script src="docs/page.md">const tag = \'<img src="missing.png">\';</script>');
-    assert.equal(f.check().ok, true);
+    if (file.endsWith(".html")) assert.equal(f.check().ok, true);
+    else assert.throws(f.check, /Missing local link\/source: missing.png/);
     f.write(file, '<script src="missing.js">0</script>');
     assert.throws(() => f.check(), /Missing local link\/source: missing.js/);
     f.write(file, '<svg><image xlink:href="missing.png" /></svg>');
@@ -208,6 +210,37 @@ test("example and commented HTML attributes cannot satisfy a link anchor", t => 
   assert.equal(f.check().ok, true, "inline code remains part of heading text");
   f.write("docs/page.md", '```example```\n<a id="ghost"></a>');
   assert.equal(f.check().ok, true, "inline backticks do not start a fenced block");
+});
+
+test("HTML comment recovery and raw-text end tags keep subsequent references visible", t => {
+  const f = fixture(t);
+  for (const end of ["<!-->", "<!--->", "<!-- note --!>", '<textarea><a href="hidden.md">text</a></TEXTAREA ignored=">">']) {
+    f.write("snippet.html", end + '<a href="missing.md">visible</a>');
+    assert.throws(f.check, /Missing local link\/source: missing.md/);
+  }
+  f.write("snippet.html", '<!-- <a href="hidden.md">example</a> --><textarea><a href="hidden.md">text</a></textarea>');
+  assert.equal(f.check().ok, true);
+});
+
+test("Markdown checks local links visible after raw HTML tags", t => {
+  const f = fixture(t);
+  for (const tag of ["noscript", "iframe", "xmp", "noembed", "noframes", "plaintext", "textarea", "style"]) {
+    for (const link of ["[Guide](missing.md)", '<a href="missing.md">Guide</a>']) {
+      const body = `Note <${tag}> and ${link}`;
+      f.write("docs/page.md", body);
+      f.write("README.md", "");
+      assert.throws(f.check, /Missing local link\/source: docs\/missing.md/, body);
+      assert.throws(() => checkProductionReferences(() => body, [{ path: "manual.md" }]), /requires a development file/, body);
+    }
+  }
+});
+
+test("continued HTML uses the callbacks for the current fragment", () => {
+  const first = [], second = [];
+  const state = scanHtml('<svg id="first">', undefined, (_, value) => first.push(value), tag => first.push(tag));
+  scanHtml('<image href="second"/></svg>', state, (_, value) => second.push(value), tag => second.push(tag));
+  assert.deepEqual(first, ["svg", "first"]);
+  assert.deepEqual(second, ["image", "second"]);
 });
 
 function anchorFixture(t) {

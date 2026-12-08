@@ -163,6 +163,55 @@ test("invalid transitions and inconsistent or ambiguous declarations leave the e
   }
 });
 
+test("withdrawal uses the last development baseline after promotion and date revisions", t => {
+  const root = fixture(t);
+  git(root, ["init", "-q"]);
+  const stable = commit(root, "0.5.4");
+  const older = commit(root, "0.6.0-dev.3");
+  const previous = commit(root, "0.6.0-dev.4");
+  const candidate = commit(root, "0.6.0");
+  const commitStaged = message => git(root, ["-c", "core.hooksPath=.git/no-hooks", "-c", "user.name=Version test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgSign=false", "commit", "-qm", message]);
+  write(root, { "CHANGELOG.md": files("0.6.0")["CHANGELOG.md"].replace("2026-10-13", "2026-10-14") });
+  git(root, ["add", "CHANGELOG.md"]);
+  commitStaged("Revise planned date");
+  const writer = fileURLToPath(new URL("./set-version.mjs", import.meta.url));
+  const run = (version, from, production = stable) => spawnSync(process.execPath,
+    [writer, "--root", root, "--version", version, "--stable", production, ...(from === undefined ? [] : ["--withdraw-from", from])], { encoding: "utf8" });
+  const rejected = (version, from, production) => {
+    const result = run(version, from, production);
+    assert.equal(result.status, 1, result.stdout);
+    assert.equal(git(root, ["status", "--porcelain"]), "");
+  };
+  rejected("0.6.0-dev.5", undefined);
+  rejected("0.6.0-dev.5", "");
+  rejected("0.6.0-dev.4", older);
+  rejected("0.6.0-dev.4", previous);
+  rejected("0.6.0-dev.6", previous);
+  rejected("0.6.0-dev.5", candidate);
+  rejected("0.6.0-dev.5", previous, candidate);
+  rejected("0.7.0-dev.1", previous);
+  git(root, ["tag", "v0.6.0", candidate]);
+  rejected("0.6.0-dev.5", previous);
+  git(root, ["tag", "-d", "v0.6.0"]);
+  git(root, ["update-ref", "refs/remotes/origin/main", candidate]);
+  rejected("0.6.0-dev.5", previous);
+  git(root, ["update-ref", "refs/remotes/origin/main", stable]);
+  const accepted = run("0.6.0-dev.5", previous);
+  assert.equal(accepted.status, 0, accepted.stderr);
+  const result = JSON.parse(accepted.stdout);
+  assert.deepEqual(result.withdrawal, { commit: previous, version: "0.6.0-dev.4" });
+  assert.equal(result.updated.length, 8);
+  assert.deepEqual(JSON.parse(run("0.6.0-dev.5", previous).stdout).updated, []);
+  assert.match(readFileSync(join(root, "CHANGELOG.md"), "utf8"), /2026-10-14/);
+  git(root, ["add", "-u"]);
+  commitStaged("Record withdrawal");
+  const repeat = run("0.6.0-dev.5", previous);
+  assert.equal(repeat.status, 1);
+  assert.match(repeat.stderr, /not the latest pre-promotion development version/);
+  assert.deepEqual(JSON.parse(run("0.6.0-dev.5").stdout).updated, []);
+  assert.equal(git(root, ["status", "--porcelain"]), "");
+});
+
 test("a write failure after the first replacement restores the originals and allows a retry", t => {
   const root = fixture(t);
   git(root, ["init", "-q"]);
@@ -181,6 +230,37 @@ test("a write failure after the first replacement restores the originals and all
   }
   assert.equal(git(root, ["status", "--porcelain"]), "");
   assert.equal(setVersion(root, "0.6.0-dev.1", stable).updated.length, 8);
+});
+
+test("version writer preserves independent marketplace metadata and edits only the plugin value", t => {
+  const root = fixture(t);
+  git(root, ["init", "-q"]);
+  const stable = commit(root, "0.5.4");
+  const path = ".claude-plugin/marketplace.json";
+  for (const marketVersion of ["1.3.0", "0.5.4"]) {
+    const sample = value => [
+      "{", `  "metadata": { "version": "${marketVersion}", "plugins": [ { "version": "old" } ] },`,
+      '  "plugins": [ { "name": "affinity-mcp", "metadata": {"version": "0.5.4", "note": "braces } ]"},',
+      `      "version" : "${value}" } ],`, '  "version": "0.5.4"', "}", "",
+    ].join("\r\n");
+    write(root, { ...files("0.5.4"), [path]: sample("0.5.4") });
+    setVersion(root, "0.6.0-dev.1", stable);
+    assert.equal(readFileSync(join(root, path), "utf8"), sample("0.6.0-dev.1"));
+  }
+  for (const ambiguous of [
+    '{"plugins":[{"name":"affinity-mcp","version":"0.5.4","version":"0.5.4"}]}',
+    '{"plugins":[{"name":"other","name":"affinity-mcp","version":"0.5.4"}]}',
+    '{"plugins":[],"plugins":[{"name":"affinity-mcp","version":"0.5.4"}]}',
+    '{"plugins":[{"name":"affinity-mcp","version":"0.5.4"},{"name":"other","version":"1.0.0"}]}',
+    '{"plugins":{"0":{"name":"affinity-mcp","version":"0.5.4"},"length":1}}',
+    '{"plugins":[{"name":"affinity-mcp","version":"0.5.3"}]}',
+  ]) {
+    const original = { ...files("0.5.4"), [path]: ambiguous };
+    write(root, original);
+    assert.throws(() => setVersion(root, "0.6.0-dev.1", stable));
+    assert.throws(() => setVersion(root, "0.5.4", stable));
+    for (const [name, content] of Object.entries(original)) assert.equal(readFileSync(join(root, name), "utf8"), content);
+  }
 });
 
 test("English changelogs support optional Chinese counterparts and reject structural drift", t => {
@@ -227,6 +307,23 @@ test("stable checks reject a legacy candidate declaration in either changelog", 
   for (const [path, text] of Object.entries(logs)) {
     write(root, { ...logs, [path]: text + "当前开发候选：`0.5.5-dev.1`\n" });
     assert.throws(check, /must not retain a current development candidate/, path);
+  }
+  for (const style of ["atx", "setext"]) {
+    const empty = {};
+    for (const [path, text] of Object.entries(logs)) {
+      const title = path === "CHANGELOG.md" ? "Unreleased" : "未发布";
+      const group = style === "atx" ? "## " + title : title + "\n---";
+      empty[path] = text.replace(/^## /m, group + "\n\n## ");
+    }
+    for (const path of Object.keys(logs)) {
+      const declaration = "当前开发候选：`0.5.5-dev.1`";
+      const note = `<!-- Keep the --from example.\n${declaration}\n-->\n\n`;
+      const withComment = empty[path].replace("## 2026-10-21", note + "## 2026-10-21");
+      write(root, { ...empty, [path]: withComment });
+      assert.equal(check().version, version);
+      write(root, { [path]: withComment + "\n" + declaration + "\n" });
+      assert.throws(check, /must not retain a current development candidate/);
+    }
   }
 });
 
@@ -281,7 +378,7 @@ test("unpublished stable candidates pass both CLI modes and invalid changelog me
     assert.deepEqual(JSON.parse(result.stdout), expected, "Successful checks describe candidate metadata, not a publication event");
   }
   const invalid = {
-    missing: "# Affinity MCP 更新日志\n\n## 未发布\n\n- Sample fix.\n",
+    missing: "# Affinity MCP 更新日志\n\n## 未发布\n",
     wrongVersion: candidate["CHANGELOG.md"].replace("### 0.1.16", "### 0.1.17"),
     duplicate: candidate["CHANGELOG.md"] + "\n## 2099-12-31\n\n### 0.1.16\n\n- Duplicate entry.\n",
     crossGroupDuplicate: candidate["CHANGELOG.md"].replace("## 未发布", "## 未发布\n\n### 0.1.16"),
@@ -338,6 +435,113 @@ test("dated changelog groups bind versions to their own date and retain legacy s
   }
 });
 
+test("stable identity matches the first stable entry across dated and legacy headings", t => {
+  const root = fixture(t);
+  write(root, files("1.0.0"));
+  for (const first of ["## 2026-10-13\n\n### 1.0.1", "## [1.0.1] - 2026-10-13"]) {
+    write(root, { "CHANGELOG.md": first + "\n\n## 2026-10-12\n\n### 1.0.0\n" });
+    assert.throws(() => checkRepository(root, { channel: "stable" }), /First stable CHANGELOG entry/);
+  }
+  write(root, { "CHANGELOG.md": "## 2026-10-13\n\n### 1.0.0-dev.2\n\n### 1.0.0\n\n## [0.9.0] - 2026-10-12\n" });
+  assert.equal(checkRepository(root, { channel: "stable" }).version, "1.0.0");
+  for (const later of ["### 1.0.1", " ### 1.0.10", "  ###\t1.0.10 ###", "## [1.1.0] - 2026-10-12"]) {
+    write(root, { "CHANGELOG.md": "## 2026-10-13\n\n### 1.0.0\n\n" + later + "\n" });
+    assert.throws(() => checkRepository(root, { channel: "stable" }), /newer than the plugin version/);
+  }
+  write(root, { "CHANGELOG.md": "## 2026-10-13\n\n### 1.0.0\n\n- Item.\n\n ### 1.0.0\n" });
+  assert.throws(() => checkRepository(root, { channel: "stable" }), /exactly one matching CHANGELOG entry/);
+  write(root, { "CHANGELOG.md": "## 2026-10-13\n\n ## 2026-02-30\n\n### 1.0.0\n" });
+  assert.throws(() => checkRepository(root, { channel: "stable" }), /valid YYYY-MM-DD date/);
+  write(root, { "CHANGELOG.md": "## [1.0.0] - 2026-10-13\n\n### Fixed\n\n- Fix.\n\n[1.0.0]: https://example.invalid/release\n" });
+  assert.equal(checkRepository(root, { channel: "stable" }).version, "1.0.0");
+  for (const label of ["[1.0.0](release)", "<!-- note --> [1.0.0](release)", "**[1.0.0](release)**", "<span>[1.0.0](release)</span>"]) {
+    write(root, { "CHANGELOG.md": `## ${label} - 2026-10-13\n\n### Fixed\n\n- Fix.\n` });
+    assert.equal(checkRepository(root, { channel: "stable" }).version, "1.0.0");
+  }
+  for (const heading of ["[1.0.0](release) - [2026-10-13](date)", '<a href="release">1.0.0</a> - 2026-10-13']) {
+    write(root, { "CHANGELOG.md": "## " + heading + "\n" });
+    assert.equal(checkRepository(root, { channel: "stable" }).version, "1.0.0");
+  }
+  write(root, { "CHANGELOG.md": "## [1.0.1-dev.1] - 2026-10-13\n\n### 1.0.0\n" });
+  assert.throws(() => checkRepository(root, { channel: "stable" }), /valid YYYY-MM-DD date/);
+});
+
+test("Unreleased always starts a level-two group in either channel", t => {
+  const root = fixture(t);
+  for (const [channel, version] of [["development", "1.0.0-dev.1"], ["stable", "1.0.0"]]) {
+    write(root, files(version));
+    for (const group of ["# Unreleased", "Unreleased\n===", "### 未发布"]) {
+      write(root, { "CHANGELOG.md": `## 2026-10-12\n\n### ${version}\n\n${group}\n\n### 1.0.1-dev.1\n` });
+      assert.throws(() => checkRepository(root, { channel }), /top-level date group/);
+    }
+  }
+});
+
+test("an empty historical Unreleased group can contain comments but no unversioned notes", t => {
+  const root = fixture(t);
+  write(root, files("1.0.0"));
+  const read = text => {
+    write(root, { "CHANGELOG.md": "## [Unreleased]\n\n" + text + "\n\n## 2026-10-12\n\n### 1.0.0\n" });
+    return checkRepository(root, { channel: "stable" });
+  };
+  for (const comment of [
+    "<!-- release notes -->",
+    "<!-- Keep the --from option. -->",
+    "<!-- --from\r\n   and --stable -->\t<!-- 版本说明 -->",
+    "<!-- literal <h3>example</h3> and --from -->",
+  ]) {
+    assert.equal(read(comment).version, "1.0.0", comment);
+  }
+  assert.equal(read('[manual]: guide.md "Example:\n当前开发候选：用于说明\n"').version, "1.0.0");
+  for (const note of [
+    "- Pending.", "Pending.", "<!-- note -->\n<p>Pending.</p>",
+    "<!-- --from -->Pending.<!-- end -->", "<!-- --from -->&nbsp;<!-- end -->",
+    "<!-- --from --!>Pending.<!-- end -->", "<!-->Pending.<!-- end -->",
+    "<?note>", "<!DOCTYPE html>", "<!-- no closing delimiter",
+  ]) {
+    assert.throws(() => read(note), /Unreleased content requires a version heading/);
+  }
+});
+
+test("published snapshots permit historical development entries only up to the published core", t => {
+  const root = fixture(t);
+  write(root, files("1.0.0"));
+  rmSync(join(root, "docs"), { recursive: true });
+  const check = () => checkRepository(root, { channel: "stable" });
+  for (const [dev, valid] of [["0.9.0-dev.2", true], ["1.0.0-dev.1", true], ["1.0.1-dev.1", false]]) {
+    write(root, { "CHANGELOG.md": `## 2026-10-12\n\n### 1.0.0\n\n### ${dev}\n` });
+    if (valid) assert.equal(check().version, "1.0.0");
+    else assert.throws(check, /newer than the plugin version/);
+  }
+});
+
+test("stable snapshots reject orphan subheadings in an otherwise empty Unreleased group", t => {
+  const root = fixture(t);
+  write(root, files("1.0.0"));
+  function history(group, content, dated) {
+    write(root, {
+      "CHANGELOG.md": [group, content, dated].join("\n\n") + "\n",
+      "CHANGELOG.zh-cn.md": [group.replace("Unreleased", "未发布"), content.replace("Fixed", "修复"), dated].join("\n\n") + "\n",
+    });
+  }
+  const check = () => checkRepository(root, { channel: "stable" });
+  for (const hasDocs of [true, false]) {
+    if (!hasDocs) rmSync(join(root, "docs"), { recursive: true });
+    for (const group of ["## [Unreleased]", "Unreleased\n---"]) {
+      for (const dated of ["## 2026-10-12\n\n### 1.0.0", "## [1.0.0] - 2026-10-12"]) {
+        history(group, "[manual]: guide.md\n\n<!-- Keep the --from option. -->", dated);
+        assert.equal(check().version, "1.0.0");
+      }
+      for (const heading of ["#### Fixed", "### 1.1.0-beta.1", "##### Note", "###### Note"]) {
+        history(group, "<!-- Keep --from. -->\n\n" + heading, "## 2026-10-12\n\n### 1.0.0");
+        assert.throws(check, /Unreleased content requires a version heading/);
+      }
+      history(group, "### 1.1.0-dev.1\n\n#### Fixed\n\n- Pending.", "## 2026-10-12\n\n### 1.0.0");
+      assert.throws(check, /must not retain a current development candidate/);
+    }
+  }
+});
+
 test("delivered development snapshots use one dated entry without inventing a pending candidate", t => {
   const root = fixture(t);
   const current = "0.1.16-dev.1";
@@ -357,6 +561,88 @@ test("delivered development snapshots use one dated entry without inventing a pe
   ]) {
     write(root, { "CHANGELOG.md": changelog });
     assert.throws(() => checkRepository(root, { channel: "development" }), /requires exactly one/);
+  }
+});
+
+test("development candidates use visible top-level headings in both languages", t => {
+  const root = fixture(t);
+  const version = "0.1.16-dev.1";
+  const source = files(version);
+  const sample = "\n\n```md\n### " + version + "\n```\n";
+  const groups = { "CHANGELOG.md": "## Unreleased", "CHANGELOG.zh-cn.md": "## 未发布" };
+  for (const [path, group] of Object.entries(groups)) source[path] = `${group}\n\n### ${version}${sample}`;
+  source["CHANGELOG.zh-cn.md"] = source["CHANGELOG.zh-cn.md"].replace("md\n###", "md\n## 示例\n###");
+  write(root, source);
+  const check = () => checkRepository(root, { channel: "development" });
+  assert.equal(check().version, version);
+  for (const [path, group] of Object.entries(groups)) {
+    for (const candidate of [sample, `- Example\n\n  ### ${version}`, `<h3>${version}</h3>`]) {
+      write(root, { ...source, [path]: group + "\n\n" + candidate });
+      assert.throws(check);
+    }
+  }
+  for (const [heading, candidate] of [["Unreleased\n---", "### " + version], [" ## Unreleased", "### " + version], ["## 未发布", " ### " + version]]) {
+    write(root, { ...source, "CHANGELOG.md": heading + "\n\n" + candidate + "\n" });
+    assert.throws(check, /heading for a development candidate/);
+  }
+});
+
+test("development static and increment checks require the current source headings in each language", t => {
+  const root = fixture(t);
+  const version = "1.0.1-dev.1";
+  git(root, ["init", "--quiet"]);
+  const base = commit(root, "1.0.0");
+  write(root, files(version));
+  const options = [{ channel: "development" }, { channel: "development", from: base, stable: base }];
+  function histories(englishGroup, chineseGroup, versionHeading, tail = "") {
+    write(root, {
+      "CHANGELOG.md": `${englishGroup}\n\n${versionHeading}\n\n#### Changed\n\n- Change.\n${tail}`,
+      "CHANGELOG.zh-cn.md": `${chineseGroup}\n\n${versionHeading}\n\n#### 变更\n\n- 变更。\n${tail}`,
+    });
+  }
+  const heading = "### " + version;
+  const dated = "## 2026-12-08";
+  for (const check of options) {
+    histories("## Unreleased", "## 未发布", heading);
+    assert.equal(checkRepository(root, check).version, version);
+    histories(dated, dated, heading, "\n### 1.0.0\n");
+    assert.equal(checkRepository(root, check).version, version);
+    for (const bad of [`### [${version}]`, " " + heading]) {
+      histories(dated, dated, bad);
+      assert.throws(() => checkRepository(root, check), /version heading for a development candidate/);
+    }
+    for (const label of [version, `[${version}]`]) {
+      const combined = `## ${label} - 2026-12-08`;
+      histories(combined, combined, "");
+      assert.throws(() => checkRepository(root, check), /version heading for a development candidate/);
+    }
+    for (const [en, zh] of [["## [Unreleased]", "## [未发布]"], ["## 未发布", "## Unreleased"],
+      ["## 未发布", "## 未发布"], ["## Unreleased", "## Unreleased"]]) {
+      histories(en, zh, heading);
+      assert.throws(() => checkRepository(root, check), /heading for a development candidate/);
+    }
+  }
+  rmSync(join(root, "CHANGELOG.zh-cn.md"));
+  for (const group of ["Unreleased", "未发布"]) {
+    write(root, { "CHANGELOG.md": `## ${group}\r\n\r\n${heading}\r\n` });
+    assert.equal(checkRepository(root, options[0]).version, version);
+  }
+  write(root, { "CHANGELOG.md": `## [${version}] - 2026-12-08\n` });
+  assert.equal(checkRepository(root, options[0]).version, version);
+});
+
+test("stable snapshots compare the rendered version and date sequence in both languages", t => {
+  const root = fixture(t);
+  write(root, files("1.0.0"));
+  for (const group of [date => " ## " + date, date => date + "\n---"]) {
+    const history = (date, earlier) => group(date) + "\n\n### 1.0.0\n\n" + group("2026-10-01") + "\n\n ### " + earlier + "\n";
+    const english = history("2026-10-13", "0.9.0");
+    write(root, { "CHANGELOG.md": english, "CHANGELOG.zh-cn.md": english });
+    assert.equal(checkRepository(root, { channel: "stable" }).version, "1.0.0");
+    for (const chinese of [history("2026-10-14", "0.9.0"), history("2026-10-13", "0.8.0")]) {
+      write(root, { "CHANGELOG.zh-cn.md": chinese });
+      assert.throws(() => checkRepository(root, { channel: "stable" }), /Bilingual CHANGELOG/);
+    }
   }
 });
 

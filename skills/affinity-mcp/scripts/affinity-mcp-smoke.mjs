@@ -296,6 +296,8 @@ export async function checkInstalledConnection(root, configuration, timeoutMs = 
       if (block.type === "text") {
         assert.ok(typeof block.text === "string", "Invalid preamble text content");
         textParts.push(block.text);
+      } else if (block.type === "image") {
+        assert.ok(typeof block.data === "string" && typeof block.mimeType === "string", "Invalid preamble image content");
       }
     }
     const text = textParts.join("\n");

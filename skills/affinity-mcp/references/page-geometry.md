@@ -68,6 +68,16 @@ Handle Margin state explicitly:
 
 Use the user's context to tell these requests apart. When you only disable or hide margins, preserve their values unless a reset was requested. Bleed and Margins can coexist; enabling bleed does not authorize removing margins. Hiding guides or disabling Margins leaves any agreed content safety distances in effect.
 
+## Verify one page in a multi-page Layout spread
+
+Locate the target by its printed identifier and content. Record the spread and both zero-based page indices. In two three-page spreads tested on Affinity 3.3.3.5004 MacOS on 2026-12-07, `spread.getPageIndexOfPoint(point, true)` returned the index within the spread and `false` returned the document index. Pass the flag explicitly and check a later spread where the two index sequences differ.
+
+For each measurement, record the receiver, arguments, coordinate origin, units and the page it can be tied to. In the 2026-12-07 sample on 3.3.3.5004 MacOS, the spread's `physicalRootPropertiesInterface.pageBoxInterface.getPageBoundingBox(type)` accepted a box type such as `TrimBox` or `BleedBox` and exposed no page selector. Check the signature and scope in the live SDK. If the box cannot be tied to the selected page, mark its page ownership unconfirmed and the native single-page Trim unknown. Retain the actual error from a failed probe.
+
+For contiguous, horizontally arranged rectangular pages, bracket each index change along two horizontal lines at different heights. Narrow each bracket by bisection, report its width in document pixels and compare the inferred page widths with independently known dimensions or the printer's fold template. A spread can contain unequal widths even when its total divides evenly by the page count.
+
+Report the spread extents (including the Bleed and children flags), single-page Trim, measured content inset, native Margins and native Bleed separately. Read native values and switches from a getter or settings panel whose scope you can identify. Record unknown per-page values, enablement, inheritance and overrides individually. Content may sit 5 mm inside a page with document Margins off. Identical spread extents with Bleed included and excluded can coexist with nonzero native Bleed.
+
 ## Refit content and folded layouts
 
 For Layout brochures, preserve the intended native page and spread arrangement. Do not substitute Vector artboards, or a flattened external mockup, for a Layout document the user asked for.

@@ -211,7 +211,7 @@ This is an open-source community project maintained by [Paloexiz](https://github
 
 ## Project structure and credits
 
-Release channels and versioning conventions are documented in the [versioning guide](https://github.com/Paloexiz/Affinity-MCP/blob/9b359480963367db03d2835fad21727e35e42dea/docs/versioning.md).
+Release channels and versioning conventions are documented in the [versioning guide](https://github.com/Paloexiz/Affinity-MCP/blob/59f3158d4f2902e5a9e938ecbf6fd6feddbf4cf8/docs/versioning.md).
 
 The layout follows [Superpowers](https://github.com/obra/superpowers); ZCode reuses this format through its [plugin compatibility feature](https://zcode.z.ai/en/docs/plugin); the Claude Code integration follows the official [plugin guidelines](https://code.claude.com/docs/en/plugins-reference) and [marketplace specifications](https://code.claude.com/docs/en/plugin-marketplaces); the Google Antigravity integration follows the official [plugin guide](https://antigravity.google/docs/build-plugins).
 

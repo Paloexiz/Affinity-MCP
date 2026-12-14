@@ -210,7 +210,7 @@ node skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs --plugin-root "<absolute
 
 ## 项目说明与致谢
 
-开发渠道与版本管理规范见[版本说明](https://github.com/Paloexiz/Affinity-MCP/blob/9b359480963367db03d2835fad21727e35e42dea/docs/versioning.md)。
+开发渠道与版本管理规范见[版本说明](https://github.com/Paloexiz/Affinity-MCP/blob/59f3158d4f2902e5a9e938ecbf6fd6feddbf4cf8/docs/versioning.md)。
 
 插件目录结构参考 [Superpowers](https://github.com/obra/superpowers)；ZCode 通过[插件兼容能力](https://zcode.z.ai/cn/docs/plugin)复用这套结构；Claude Code 集成遵循官方[插件规范](https://code.claude.com/docs/en/plugins-reference)与[市场规范](https://code.claude.com/docs/en/plugin-marketplaces)；Google Antigravity 集成遵循官方[插件构建指南](https://antigravity.google/docs/build-plugins)。
 

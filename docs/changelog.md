@@ -58,7 +58,7 @@ No user-visible changes.
 
 在开发树按[发布流程](versioning.md#开发候选转为正式版本)整理正式条目后，运行 `node scripts/build-release-changelog.mjs` 生成两份正式副本，再用 `node scripts/build-release-changelog.mjs --check` 只读核验。生成器保留主标题、日期与正式版本正文，省略语言导航、开发版本、仅含开发版本的分组和未发布分组。仅开发条目变化时运行 `--check` 即可。
 
-生产同步前，从已推送并确认的 `SOURCE_COMMIT` 取得干净、完整的开发快照，在快照根目录用该提交的脚本运行 `node scripts/build-release-changelog.mjs --root . --check`。按[生产允许清单](versioning.md#production-content)将同一 SHA 的两份正式副本映射为生产根目录的双语 CHANGELOG。暂存后和生产提交后各核对一次，以下四次比对均应退出 0，缺文件、对象或内容有差异时先处理再推送：
+生产同步前，从 `develop` 转正 PR 合并后在 `origin/develop` 读回并确认的 `SOURCE_COMMIT` 取得干净、完整的开发快照，在快照根目录用该提交的脚本运行 `node scripts/build-release-changelog.mjs --root . --check`。按[生产允许清单](versioning.md#production-content)将同一 SHA 的两份正式副本映射为基于 `origin/main` 的生产同步分支根目录的双语 CHANGELOG。同步分支暂存后核对前两条；在同步分支提交后（发起或更新 `main` 同步 PR 前）可先用同步分支提交 SHA 暂代后两条命令中的 `TARGET_COMMIT` 位置做预检；**PR 合并进 `main` 后**，必须 fetch 并把 `TARGET_COMMIT` 换为 `origin/main` 上的实际合并提交 SHA 重新核对后两条，确认对应比对均退出 0 后才可打 tag 或发布 GitHub Release，缺文件、对象或内容有差异时先处理：
 
 ```shell
 git --no-lazy-fetch diff --no-ext-diff --no-textconv --exit-code "SOURCE_COMMIT:CHANGELOG.release.md" ":CHANGELOG.md"

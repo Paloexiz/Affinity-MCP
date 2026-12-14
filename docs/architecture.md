@@ -70,7 +70,7 @@ flowchart LR
 
 运行代理和连接检查器都在 `skills/affinity-mcp/scripts/`；根目录 `scripts/` 保留代理测试、版本检查和文档 hooks 等维护工具。插件只支持完整安装：Skill 虽带运行资源，MCP 注册与启动仍由 Plugin 清单负责，单独安装 Skill 不会注册服务。安装方法见[安装说明](../README.zh-cn.md#安装)和 [Skill 入口](../skills/affinity-mcp/SKILL.md)。
 
-正式交付时，先在 `develop` 转正并推送，再从该确切提交按[生产文件允许清单](versioning.md#production-content)把生产内容同步到 `main`；开发维护资源留在 `develop`，不能整个复制过去。渠道和交付边界见[版本规则](versioning.md)。
+正式交付按[转正与发布流程](versioning.md#开发候选转为正式版本)走两段 PR（先经 `develop` 转正 PR 合入并确认合并提交，再从该提交按[生产文件允许清单](versioning.md#production-content)导出允许文件并经同步 PR 合入 `main`）；不要直接从 `develop` 向 `main` 提 PR，开发维护资源留在 `develop`，不能整个复制过去。渠道和交付边界见[版本规则](versioning.md)。
 
 ## 连接和一次请求
 

@@ -16,15 +16,15 @@
 
 交付会改变软件的批次前，按[版本规则](docs/versioning.md)把版本递增到 `MAJOR.MINOR.PATCH-dev.N`，不用等用户提醒。只改文档、README、Tracker、开发流程、CI、开发专用 hooks、测试或开发工具且软件未变时，不递增版本或 `dev.N`，不修改清单、代理和现行文档的版本声明，也不为此新增 CHANGELOG 条目或填写“无用户可见变更。”。软件开发批次与同批维护合并只更新一次版本号；正式版本号根据累计的产品变更影响确定。
 
-拿到正式发布授权后，先在 `develop` 分支把版本号转正，完成检查和复审，再提交、推送；然后把该提交里的生产内容同步到 `main`。下一批软件开发重新从 `dev.1` 开始。需要同步的地方有：四处清单、代理的两处版本声明、现行文档和根目录中英文 CHANGELOG；历史实测版本记录保持原样。
+拿到正式发布授权后，按[转正与发布流程](docs/versioning.md#开发候选转为正式版本)走两段 PR：先经 PR 在 `develop` 完成版本号转正与审查，读回确认合并提交（`SOURCE_COMMIT`）；再从 `SOURCE_COMMIT` 按[生产文件允许清单](docs/versioning.md#production-content)导出允许文件并通过 PR 合入 `main`，读回实际合并提交（`TARGET_COMMIT`）并完成核验后，再按授权绑定 tag 或发布 GitHub Release（不要直接从 `develop` 向 `main` 提 PR）。进入候选冻结窗口后，普通功能、配置和文档批次须暂缓，仅允许通过 PR 合入 `develop` 的日期修订、候选撤回，以及经用户明确授权且保持版本与 `CHANGELOG*.md` 不变的发布规范文档维护（维护 PR 合入 `develop` 后须改用更新后的 `origin/develop` HEAD 作为 `SOURCE_COMMIT` 重新导出）。下一批软件开发重新从 `dev.1` 开始。需要同步的地方有：四处清单、代理的两处版本声明、现行文档和根目录中英文 CHANGELOG；历史实测版本记录保持原样。
 
 编辑双语 CHANGELOG 前必读[写作口径](docs/changelog.md#changelog-writing)，对照本批实际 diff 核对分类、覆盖度与脱敏边界；只记随版交付的用户可见变化，按需交代前后差异，不抄写操作步骤或开发实验。开发树的两份全量 CHANGELOG 保留开发批次。正式版按[正式摘要汇总规则](docs/changelog.md#changelog-release-summary)逐项核对升级影响，再运行 `node scripts/build-release-changelog.mjs --check` 检查生成的正式记录。同步 `main` 的唯一日志来源是同一已确认开发提交的 `CHANGELOG.release.md` 和 `CHANGELOG.release.zh-cn.md`，分别对应生产根目录的 `CHANGELOG.md` 和 `CHANGELOG.zh-cn.md`。
 
 版本号及所有现行版本声明，必须统一放在本批最后一个实现 commit 里。如果之后又追加了实现改动，要重新整理提交，确保版本变更仍只出现在最后一个实现 commit。改变软件的批次与正式交付前，分别完成静态检查和增量基准检查；不改变软件的维护批次只按当前版本格式完成静态检查与适用验证，不运行增量基准检查；没提交的工作区内容不能当成已发布版本。文档边界见[维护规则](docs/maintaining.md#版本与架构决策)。
 
-完成本地检查与独立审查后，按用户授权推送 `develop`，每批软件开发只递增一次 `dev.N`；不改变软件的维护批次保持当前版本。推送后核对远端 SHA；递增了开发版本并新增 CHANGELOG 条目的软件批次，再按[日期收尾](docs/versioning.md#development-date-closure)最多追加一个只补双语日志日期的 commit，版本不变，不夹带其他改动，不改旧提交；维护批次不做日期收尾。正式发布仍需单独授权。
+完成本地检查与独立审查后，日常 `develop` 批次可按用户授权推送或通过 PR 合入 `develop`，每批软件开发只递增一次 `dev.N`；不改变软件的维护批次保持当前版本。交付后核对远端 SHA；递增了开发版本并新增 CHANGELOG 条目的软件批次，再按[日期收尾](docs/versioning.md#development-date-closure)最多追加一个只补双语日志日期的 commit（可通过推送或 PR 交付），版本不变，不夹带其他改动，不改旧提交；维护批次不做日期收尾。正式发布仍需单独授权。
 
-PR 标题和说明、Git 提交的标题和正文、最终 squash 信息统一使用英语。使用 PR 时，版本声明仍放在本批最后一个实现 commit；提交、推送及远端仓库设置变更按用户授权执行。
+整个转正流程（`develop` 转正准备、`main` 生产同步及冻结窗口内的日期修订、撤回与获批的发布规范维护）统一走 PR，日常 `develop` 开发与维护批次保持 PR 可选；PR 默认采用 `Rebase and merge` 或单提交 `Squash and merge` 以保持线性历史。PR 标题和说明、Git 提交的标题和正文、最终 squash 信息统一使用英语。使用 PR 时，版本声明仍放在本批最后一个实现 commit；提交、推送、PR 创建与合并，以及远端仓库设置变更按用户授权执行。
 
 ## Agent skills
 

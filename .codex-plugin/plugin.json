@@ -1,7 +1,7 @@
 {
   "name": "affinity-mcp",
-  "version": "0.6.2",
-  "description": "Connect to Affinity by Canva's local MCP server for SDK scripting and document previews.",
+  "version": "0.6.3",
+  "description": "Connect to Affinity by Canva (Photo, Designer, Publisher) over local MCP for SDK scripting, typography, layout, exports, and document previews.",
   "author": {
     "name": "Paloexiz",
     "url": "https://github.com/Paloexiz"
@@ -9,6 +9,22 @@
   "homepage": "https://github.com/Paloexiz/Affinity-MCP",
   "repository": "https://github.com/Paloexiz/Affinity-MCP",
   "license": "MIT",
+  "keywords": [
+    "affinity",
+    "affinity-by-canva",
+    "affinity-photo",
+    "affinity-designer",
+    "affinity-publisher",
+    "canva",
+    "mcp",
+    "local-mcp",
+    "stdio-proxy",
+    "scripting",
+    "design",
+    "typography",
+    "layout",
+    "export"
+  ],
   "skills": "./skills/",
   "mcpServers": {
     "affinity-by-canva": {
@@ -47,6 +63,6 @@
       "List open Affinity documents.",
       "Render the current Affinity spread."
     ],
-    "longDescription": "Connect Codex to Affinity by Canva's local MCP server. Read SDK documentation, execute Affinity scripts and render document previews through a dependency-free local proxy."
+    "longDescription": "Connect Codex to Affinity by Canva (successor to Affinity Photo, Designer, and Publisher) over its local MCP server. Read SDK documentation, run Affinity scripts for typography, layout, and exports, and render document previews through a dependency-free local stdio proxy with sample-tested Agent Skills."
   }
 }

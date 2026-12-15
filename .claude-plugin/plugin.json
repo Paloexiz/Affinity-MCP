@@ -1,7 +1,7 @@
 {
   "name": "affinity-mcp",
-  "version": "0.6.2",
-  "description": "Connect to Affinity by Canva's local MCP server for SDK scripting and document previews.",
+  "version": "0.6.3",
+  "description": "Connect to Affinity by Canva (Photo, Designer, Publisher) over local MCP for SDK scripting, typography, layout, exports, and document previews.",
   "author": {
     "name": "Paloexiz",
     "url": "https://github.com/Paloexiz"
@@ -12,5 +12,21 @@
   "termsOfServiceUrl": "https://github.com/Paloexiz/Affinity-MCP/blob/main/TERMS.md",
   "repository": "https://github.com/Paloexiz/Affinity-MCP",
   "license": "MIT",
+  "keywords": [
+    "affinity",
+    "affinity-by-canva",
+    "affinity-photo",
+    "affinity-designer",
+    "affinity-publisher",
+    "canva",
+    "mcp",
+    "local-mcp",
+    "stdio-proxy",
+    "scripting",
+    "design",
+    "typography",
+    "layout",
+    "export"
+  ],
   "skills": "./skills/"
 }

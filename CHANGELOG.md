@@ -2,7 +2,7 @@
 
 English | [简体中文](CHANGELOG.zh-cn.md)
 
-## Unreleased
+## 2026-12-15
 
 ### 0.6.2-dev.1
 

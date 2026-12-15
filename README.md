@@ -4,12 +4,18 @@
 
 <h1 align="center">Affinity MCP</h1>
 
-<p align="center">A Model Context Protocol (MCP) plugin connecting AI clients to Affinity by Canva</p>
+<p align="center">Local Model Context Protocol (MCP) plugin, stdio proxy, and sample-tested Agent Skills connecting Codex, Claude Code, ZCode, and Google Antigravity to Affinity by Canva (successor to Affinity Photo, Designer, and Publisher)</p>
+<p align="center">
+  <a href="https://github.com/Paloexiz/Affinity-MCP/releases"><img src="https://img.shields.io/github/v/release/Paloexiz/Affinity-MCP?style=flat-square&color=72BC44" alt="Latest Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4C3B78?style=flat-square" alt="MIT License"></a>
+  <img src="https://img.shields.io/badge/Node.js-24.20%2B-339933?style=flat-square" alt="Node.js 24.20+">
+</p>
 <p align="center">English | <a href="README.zh-cn.md">简体中文</a></p>
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
   <a href="#features">Features</a> ·
   <a href="#usage-notes">Usage notes</a> ·
+  <a href="#common-questions">Common questions</a> ·
   <a href="#privacy-and-terms">Privacy and terms</a>
 </p>
 
@@ -21,6 +27,13 @@ Turning on **Enable Affinity MCP** in Affinity Settings only starts a local HTTP
 - **Sample-tested Skill workflows and known limits**: Because Affinity's MCP exposes a general scripting gateway rather than individual design tools, raw connections are prone to trial-and-error and destructive mistakes. The bundled Skill and references organize sample-tested workflows for typography, page geometry, and exports alongside documented pitfalls and limits (such as unsaved-work loss on async close, clearing a text flow when unlinking the front frame, and bleed or overflow checks).
 - **Non-destructive local helpers**: Includes a read-only [connection smoke test](#check-a-real-installed-connection) script and a standalone Bleed/Trim/Margin [inspection preview guide](skills/affinity-mcp/references/inspection-preview.md) for troubleshooting and layout checks.
 
+| | Built-in Affinity MCP alone | UI / AppleScript automation MCP | Affinity MCP (this plugin) |
+| --- | --- | --- | --- |
+| Control path | Local `http://localhost:6767/sse` + Affinity JS SDK | Simulated menus, clicks, and screenshots | Official `http://localhost:6767/sse` + Affinity JS SDK |
+| Output & precision | Native layers and `.af` documents via scripts | Screen-dependent UI actions | Direct SDK access to layers, text frames, geometry, and exports |
+| Client setup | Manual setup; no bundled stdio proxy | Separate bridge or automation server | Ready-to-use manifests for Codex, Claude Code, ZCode, and Antigravity + zero-dependency Node.js stdio proxy |
+| Workflow guidance | Raw scripting gateway and SDK docs | Varies by server | Bundled Skill and references with sample-tested recipes, safety gates, and documented SDK limits |
+
 <a id="quick-start"></a>
 <a id="get-started"></a>
 
@@ -28,20 +41,20 @@ Turning on **Enable Affinity MCP** in Affinity Settings only starts a local HTTP
 
 ### Prerequisites
 
-- **Affinity by Canva** (must run locally on the same machine as your AI client)
+- **Affinity by Canva** (unified successor to Affinity Photo, Designer, and Publisher; must run locally on the same machine as your AI client)
 - **Node.js** 24.20 or newer (24.21+ recommended)
 - Supported AI client: **Codex**, **ZCode**, **Claude Code**, or **Google Antigravity**
 
 ### 1. Enable MCP service
 
-In Affinity, open **Settings → Model Context Protocol** and turn on **Enable Affinity MCP**.
+In Affinity, open **Settings → Model Context Protocol** and turn on **Enable Affinity MCP** (default local endpoint: `http://localhost:6767/sse`).
 
 <details>
 <summary>Settings screenshot and permission descriptions</summary>
 
 ![Affinity's Model Context Protocol settings panel](assets/affinity-mcp-settings.png)
 
-The default endpoint is `http://localhost:6767/sse`. Enable the remaining permissions as needed:
+Enable the remaining permissions as needed:
 
 | Permission | Setting | Description |
 | --- | --- | --- |
@@ -59,15 +72,16 @@ The default endpoint is `http://localhost:6767/sse`. Enable the remaining permis
 
 ### 2. Install the plugin
 
-**Codex**: Search and install `affinity-mcp` in the plugin marketplace, or run:
+#### Codex
+
+Search and install `affinity-mcp` in the plugin marketplace, or run:
 
 ```shell
 codex plugin marketplace add Paloexiz/Affinity-MCP
 codex plugin add affinity-mcp@affinity-mcp
 ```
 
-<details>
-<summary>Claude Code</summary>
+#### Claude Code
 
 Add the marketplace source and install:
 
@@ -76,17 +90,11 @@ claude plugin marketplace add https://github.com/Paloexiz/Affinity-MCP.git
 claude plugin install affinity-mcp@affinity-mcp
 ```
 
-</details>
-
-<details>
-<summary>ZCode</summary>
+#### ZCode
 
 Go to **Settings → Plugins → Create → Add Plugin Marketplace**, enter `Paloexiz/Affinity-MCP`, and install **affinity-mcp** from your personal marketplace. You can also add a local repository path directly.
 
-</details>
-
-<details>
-<summary>Google Antigravity</summary>
+#### Google Antigravity
 
 Install the complete plugin directory (follow the [Antigravity manual installation guide](https://antigravity.google/docs/plugins#manual-plugin-installation)):
 
@@ -94,8 +102,6 @@ Install the complete plugin directory (follow the [Antigravity manual installati
 - **Global**: Copy the plugin distribution files to `~/.gemini/config/plugins/affinity-mcp/` (or run `agy plugin install <path-or-repo>` if using the Antigravity CLI).
 
 Then open **Customizations → Installed** in Antigravity, confirm **Community Tools for Affinity by Canva** (`affinity-mcp`) is enabled, and verify its MCP server (`affinity-mcp_affinity-by-canva`) is active.
-
-</details>
 
 > [!NOTE]
 > Install the full plugin so the MCP server registers automatically. Installing only the Skill will not connect to Affinity.
@@ -151,10 +157,11 @@ See the [SDK reference](skills/affinity-mcp/references/sdk-verified.md) for full
 
 | Issue | Resolution |
 | --- | --- |
-| Connection fails | Make sure Affinity is running with MCP enabled in Settings, and check that Node.js is 24.20 or newer (`node --version`, 24.21+ recommended). Seeing Affinity tools in your client does not mean the connection is active. |
+| Connection fails | Make sure Affinity is running with MCP enabled in Settings (default `http://localhost:6767/sse`), and check that Node.js is 24.20 or newer (`node --version`, 24.21+ recommended). Seeing Affinity tools in your client does not mean the connection is active. |
 | Duplicate tools | Disable any other plugin or MCP entry that also provides Affinity tools. |
 | Updates not applied | Refresh the marketplace in your client, update the plugin, and restart your session to clear cached tools and Skill files. |
 | Permission denied | Make sure **Access files on your Desktop** is enabled in Affinity Settings and the target file is inside your Desktop directory. |
+| Request timeouts | Bundled host configs set a 30-second tool limit. To adjust the proxy's upstream request/POST timeout, set `AFFINITY_MCP_REQUEST_TIMEOUT_MS` (integer `100`–`300000` ms, default `30000`) in the proxy environment and restart the proxy; host timeouts are configured separately. |
 
 <details>
 <summary>Updating the plugin</summary>

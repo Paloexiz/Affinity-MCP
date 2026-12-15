@@ -4,12 +4,18 @@
 
 <h1 align="center">Affinity MCP</h1>
 
-<p align="center">连接 AI 客户端与 Affinity by Canva 的本地 Model Context Protocol (MCP) 插件</p>
+<p align="center">连接 Codex、Claude Code、ZCode 与 Google Antigravity 到 Affinity by Canva（原 Affinity Photo / Designer / Publisher 统一继任版本）的本地 Model Context Protocol (MCP) 插件、stdio 代理与实测 Agent Skill</p>
+<p align="center">
+  <a href="https://github.com/Paloexiz/Affinity-MCP/releases"><img src="https://img.shields.io/github/v/release/Paloexiz/Affinity-MCP?style=flat-square&color=72BC44" alt="最新版本"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4C3B78?style=flat-square" alt="MIT 许可证"></a>
+  <img src="https://img.shields.io/badge/Node.js-24.20%2B-339933?style=flat-square" alt="Node.js 24.20+">
+</p>
 <p align="center"><a href="README.md">English</a> | 简体中文</p>
 <p align="center">
   <a href="#快速开始">快速开始</a> ·
   <a href="#功能特性">功能特性</a> ·
   <a href="#使用须知">使用须知</a> ·
+  <a href="#常见问题">常见问题</a> ·
   <a href="#隐私与条款">隐私与条款</a>
 </p>
 
@@ -21,6 +27,13 @@ Affinity 设置里的 **Enable Affinity MCP** 只在本机启动 HTTP+SSE 服务
 - **按实测样本整理的 Skill 指引与已知限制**：Affinity 的 MCP 主要通过脚本网关执行操作，AI 直连容易盲试或误伤稿件。随包 Skill 与参考文档整理了按实测样本验证的排版、页面几何与导出配方，以及已知踩坑点与限制（例如异步关闭丢弃未保存内容、链首断链清空整条文本流、出血与溢出核验）。
 - **免改稿的本地自检与检查图工具**：附带只读的[连接冒烟测试](#检查真实安装连接)脚本，以及独立的出血/裁切/页边距（Bleed/Trim/Margin）[检查图指引](skills/affinity-mcp/references/inspection-preview.md)，方便排查连接问题与核对版式。
 
+| 维度 | 仅开启 Affinity 内置 MCP | UI / AppleScript 模拟类 MCP | Affinity MCP（本插件） |
+| --- | --- | --- | --- |
+| 控制方式 | 本机 `http://localhost:6767/sse` + Affinity JS SDK | 模拟菜单、点击与截图 | 官方 `http://localhost:6767/sse` + Affinity JS SDK |
+| 产物与精度 | 通过脚本操作原生图层与 `.af` 文档 | 依赖界面状态与屏幕位置 | 直接通过 SDK 读写图层、文本框、几何属性并导出 |
+| 客户端接入 | 需手动配置，无随包 stdio 代理 | 需单独配置桥接或自动化服务 | 内置 Codex、Claude Code、ZCode、Antigravity 清单 + 零外部依赖 Node.js stdio 代理 |
+| 工作流指引 | 仅暴露原始脚本网关与 SDK 文档 | 因实现而异 | 随包 Skill 与参考文档，含实测配方、安全门禁与已知 SDK 边界 |
+
 <a id="快速开始"></a>
 <a id="开始使用"></a>
 
@@ -28,20 +41,20 @@ Affinity 设置里的 **Enable Affinity MCP** 只在本机启动 HTTP+SSE 服务
 
 ### 环境要求
 
-- **Affinity by Canva**（需与 AI 客户端运行在同一台设备上）
+- **Affinity by Canva**（原 Affinity Photo、Designer、Publisher 的统一继任版本，需与 AI 客户端运行在同一台设备上）
 - **Node.js** 24.20 及以上（推荐 24.21+）
 - 支持插件的客户端：**Codex**、**ZCode**、**Claude Code** 或 **Google Antigravity**
 
 ### 1. 启用 MCP 服务
 
-打开 Affinity 的 **设置 → Model Context Protocol**，开启 **Enable Affinity MCP**。
+打开 Affinity 的 **设置 → Model Context Protocol**，开启 **Enable Affinity MCP**（默认本机服务地址：`http://localhost:6767/sse`）。
 
 <details>
 <summary>查看设置面板截图与权限说明</summary>
 
 ![Affinity 的 Model Context Protocol 设置面板](assets/affinity-mcp-settings.png)
 
-默认服务地址是 `http://localhost:6767/sse`。其余权限按实际需要开启：
+其余权限按实际需要开启：
 
 | 权限类别 | 设置项 | 说明 |
 | --- | --- | --- |
@@ -59,15 +72,16 @@ Affinity 设置里的 **Enable Affinity MCP** 只在本机启动 HTTP+SSE 服务
 
 ### 2. 安装插件
 
-**Codex**：在插件市场搜索并安装 `affinity-mcp`，或在终端执行：
+#### Codex
+
+在插件市场搜索并安装 `affinity-mcp`，或在终端执行：
 
 ```shell
 codex plugin marketplace add Paloexiz/Affinity-MCP
 codex plugin add affinity-mcp@affinity-mcp
 ```
 
-<details>
-<summary>Claude Code</summary>
+#### Claude Code
 
 在终端添加市场源并安装：
 
@@ -76,17 +90,11 @@ claude plugin marketplace add https://github.com/Paloexiz/Affinity-MCP.git
 claude plugin install affinity-mcp@affinity-mcp
 ```
 
-</details>
-
-<details>
-<summary>ZCode</summary>
+#### ZCode
 
 进入 **设置 → 插件 → 创建 → 添加插件市场**，输入 `Paloexiz/Affinity-MCP` 后在个人市场中安装 **affinity-mcp**，也可以直接添加本地仓库路径。
 
-</details>
-
-<details>
-<summary>Google Antigravity</summary>
+#### Google Antigravity
 
 安装完整插件目录（参考 [Antigravity 手动安装文档](https://antigravity.google/docs/plugins#manual-plugin-installation)）：
 
@@ -94,8 +102,6 @@ claude plugin install affinity-mcp@affinity-mcp
 - **全局安装**：将插件分发文件复制到 `~/.gemini/config/plugins/affinity-mcp/`（或使用 Antigravity CLI 运行 `agy plugin install <路径或仓库>`）。
 
 随后在 Antigravity 打开 **Customizations → Installed**，确认 **Community Tools for Affinity by Canva**（`affinity-mcp`）已启用，并核对关联 MCP 服务 `affinity-mcp_affinity-by-canva` 处于活跃状态。
-
-</details>
 
 > [!NOTE]
 > 需要安装完整插件才能自动注册 MCP 服务；单独安装 Skill 无法连接 Affinity。
@@ -150,10 +156,11 @@ MCP 接口并不能覆盖 Affinity 桌面端的全部功能。例如我们尚未
 
 | 现象 | 排查方案 |
 | --- | --- |
-| 无法建立连接 | 确认 Affinity 正在运行且已在设置中开启 MCP，并检查 Node.js 版本（`node --version` ≥ 24.20，推荐 24.21+）。客户端列表里能看到工具，不代表已经连上服务。 |
+| 无法建立连接 | 确认 Affinity 正在运行且已在设置中开启 MCP（默认 `http://localhost:6767/sse`），并检查 Node.js 版本（`node --version` ≥ 24.20，推荐 24.21+）。客户端列表里能看到工具，不代表已经连上服务。 |
 | 工具重复显示 | 禁用其他同样提供 Affinity 工具的插件或 MCP 配置。 |
 | 更新后未生效 | 在客户端刷新插件市场并更新插件，然后重启会话以清除旧的工具和 Skill 缓存。 |
 | 文件操作权限被拒 | 确认 Affinity 设置已开启 **Access files on your Desktop**，且目标文件位于当前用户的桌面目录内。 |
+| 请求超时 | 随包宿主配置默认将单次工具调用限制为 30 秒。如需调整代理自身的上游请求与 POST 超时，可在代理环境中设置 `AFFINITY_MCP_REQUEST_TIMEOUT_MS`（整数 `100`–`300000` 毫秒，默认 `30000`）并重启代理；宿主超时需单独调整。 |
 
 <details>
 <summary>插件更新流程</summary>

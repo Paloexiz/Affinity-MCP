@@ -2,6 +2,10 @@
 
 Use this reference for posters, flyers, covers, new layouts and redesigns, and for native Affinity dimensions, Margins, Bleed, folding and print export. Read the existing project's geometry before you compose any artwork, even when the user has not named these settings. This page describes the checks to perform; it is not a prevalidated script or a fixed print specification.
 
+[Poster preflight](#poster-and-artwork-preflight) · [Dimensions and units](#establish-the-geometry-before-changing-it) · [Native settings](#read-and-apply-the-correct-native-setting) · [Multi-page Layout](#verify-one-page-in-a-multi-page-layout-spread) · [Folded layouts](#refit-content-and-folded-layouts) · [Parent coordinates](#target-scope-and-coordinates) · [Visual alignment](#visual-and-icon-alignment) · [Layout samples](#representative-layout-gate) · [Completion](#completion-evidence)
+
+On each new upstream connection, read `preamble` and the minimal SDK topics needed for the current script; check native signatures and ranges before calling constrained native APIs or writing geometry settings. For an edit, confirm authorization and recheck the independently bound document, spread, target and protection in the write script. For batch text or layout edits, verify a representative sample before expansion. For a single setting, check its own scope, dependencies, prior value and readback. The full poster preflight applies to composition and print layout.
+
 ## Poster and artwork preflight
 
 Identify the intended page or artboard, then read its actual trim, per-side Bleed and Margins, whether each one is enabled, and any overrides or master inheritance that apply. Preserve the project's settings unless the user has authorized changes; hidden guides do not mean margins are disabled. For a new document, use the requirements agreed in the brief and verify the state that was created, instead of importing another project's defaults. If the native readback you need is unavailable, report that setting as unknown; do not silently assume zero or claim that the layout is print-ready.
@@ -45,7 +49,7 @@ Use `mm × dpi / 25.4` only for coordinates that the documentation defines as do
 
 ## Read and apply the correct native setting
 
-Read the live SDK preamble and the relevant topics before you script. Look up the topics for document properties, spreads and pages, margins, page boxes and export. Search the hints if the units, field order or scope are unclear. A similar name is not proof of equivalent behavior.
+After the live preamble, read the topics needed by the setting, such as spread and page declarations for a page measurement. Check native units, field order and scope before applying the authorized change to the independently identified page or artboard. Search hints before experimenting. A similar name is not proof of equivalent behavior.
 
 The following names are **static lookup leads**; confirm each one against the live SDK and the actual document:
 
@@ -104,7 +108,7 @@ For an authorized conversion or reparenting, sample nested/scaled objects, fragm
 <a id="visual-and-icon-alignment"></a>
 ## Visual alignment for icons, shapes and mixed layouts
 
-Use geometric alignment for a strict grid, print specification, pixel grid or fixed coordinates. Apply an optical offset only when the brief allows it. Respect the agreed Margin, Trim and Bleed boundaries.
+Before moving anything, confirm the authorized objects, independently bound document UUID, spread, parent mapping and protected neighbors. Check a representative layout before expanding a batch. Use geometric alignment for a strict grid, print specification, pixel grid or fixed coordinates. Apply an optical offset only when the brief allows it. Respect the agreed Margin, Trim and Bleed boundaries.
 
 - **Asymmetric shapes and icons.** Compare the visible shape in its actual container. For a simple solid shape, its area centroid can suggest a candidate position. The comparison determines the direction and amount, including zero. Keep transparent padding as a layout reference while judging the visible shape alone. Exclude shadows and glows from the centering judgment and include them when checking collisions and safety clearances.
 - **Overshoot.** Name the reference edge the shape may cross and the safety edge it must respect. Translating a circle cannot extend it past both opposing edges at once. If the requested result needs scaling or outline editing, stop the move-only operation and obtain authorization for that change.
@@ -113,7 +117,7 @@ Use geometric alignment for a strict grid, print specification, pixel grid or fi
 <a id="representative-layout-gate"></a>
 ## Representative layout gate
 
-Confirm the [layout role scope](#target-scope-and-coordinates) and apply the [batch safety gate](scripting-pitfalls.md#batch-safety-gate) before expanding a layout edit. Select the [alignment target](text-and-typography.md#text-alignment-workflow) for each role: container, complete glyph ink, Chinese or numeric body, or shared baseline. Paragraph layout and block position may both need checking.
+Guard the independently identified document, confirm the authorized target identities, roles and parents, and retain recoverable target and protected baselines. Expand only after a representative sample meets the agreed checks. [Layout role scope](#target-scope-and-coordinates) · [Batch safety](scripting-pitfalls.md#batch-safety-gate) Select the [alignment target](text-and-typography.md#text-alignment-workflow) for each role: container, complete glyph ink, Chinese or numeric body, or shared baseline. Paragraph layout and block position may both need checking.
 
 - Retain text and breaks, character and paragraph runs, font heights, render/UI matrices, frame and content bounds in common coordinates, visibility, clipping and neighbor clearances.
 - Match the sample to the task. Compare a plain number with the same digits plus a descending unit. For a single line, check digit placement across entries and clearance for the entire unit. For multiple lines, check digit rhythm, whole-block placement and space below the final descender. Sample an icon beside a multiline label against its chosen axis. For [Chinese hanging punctuation](text-and-typography.md#optical-alignment-and-punctuation), include opening and closing 「」（） and trailing 。， as applicable. Retain narrow Chinese and long English columns, mixed sizes and nested objects where relevant.
@@ -122,11 +126,11 @@ Confirm the [layout role scope](#target-scope-and-coordinates) and apply the [ba
 
 ## Completion evidence
 
-For export implementation, `/document` exposes `Document.export(path, exportOptions, exportArea, size)`, `FileExportOptions.allPresetNames` and `createWithPresetName()`, and export areas for spreads, pages, artboards, selections and selection areas. The [file/export workflow](sdk-verified.md#verified-file-and-export-workflow) records the **2026-10-21** sample with five synchronous formats and async PNG on CurrentSpread. The [2026-10-22 extension](sdk-verified.md#extended-file-and-layout-workflow) separately verifies transparent text, async PNG on CurrentPage, two-page and selected-page PDF, and an explicit Size. That extension's default PNG and PDF-for-print still left out the requested outer region. In the **2026-10-20** [poster](scripting-pitfalls.md#single-call-preview) sample, `createForSelection` covered the exact native Bleed bounds only when the selection had been verified to contain all content and a background; `createForSelectionArea` was not equivalent. Untested presets and scopes, and arbitrary bleed geometry, remain unverified. Inspect the live docs and the actual settings and output; do not invent an `includeBleed` setter, and do not infer completeness from the name of a print preset.
+For export implementation, `/document` exposes `Document.export(path, exportOptions, exportArea, size)`, `FileExportOptions.allPresetNames` and `createWithPresetName()`, and export areas for spreads, pages, artboards, selections and selection areas. On 3.3.1.4940 MacOS, the [file/export workflow](sdk-verified.md#verified-file-and-export-workflow) records the **2026-10-21** sample with five synchronous formats and async PNG on CurrentSpread. The [2026-10-22 extension](sdk-verified.md#extended-file-and-layout-workflow) separately verifies transparent text, async PNG on CurrentPage, two-page and selected-page PDF, and an explicit Size. That extension's default PNG and PDF-for-print still left out the requested outer region. In the **2026-10-20** [poster](scripting-pitfalls.md#single-call-preview) sample, `createForSelection` covered the exact native Bleed bounds only when the selection had been verified to contain all content and a background; `createForSelectionArea` was not equivalent. Untested presets and scopes, and arbitrary bleed geometry, remain unverified. Inspect the live docs and the actual settings and output; do not invent an `includeBleed` setter, and do not infer completeness from the name of a print preset.
 
 If the export excludes an object by request, follow the [temporary visibility and restoration procedure](scripting-pitfalls.md#visibility-and-export). Confirm restoration before saving. A transparent-capable preset is only a proposed workaround for a translucent overlay on mixed rasterized and sharp vector regions.
 
-Before reporting a change complete:
+For a single setting, read back that setting and the affected scope. For page layout or print delivery, check the following items that apply to the requested result.
 
 1. Read back the actual geometry, the native Margins values and enabled state, and the Bleed values for every affected scope, including inherited values. Distinguish defaults from overrides, and confirm that any temporary change, such as a lock or a hidden node, has been restored.
 2. Check every affected panel for content safety, overflow and background coverage, then inspect the rendered spreads and any detail views you need. Export previews normally leave guides out, so missing guides do not prove that Margins were disabled. For a verified rectangular scope, use the separate [inspection preview](inspection-preview.md) to show full Bleed, Trim and the enabled Margin without adding objects to the project; keep the clean image and the actual-bounds checks.

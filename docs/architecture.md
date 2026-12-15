@@ -1,6 +1,6 @@
 # Affinity MCP 架构说明
 
-本页以仓库中的[代理源码](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)和插件清单为依据；当前插件标识 `0.6.1`。工作区改动不等于已发布新版本；SDK 操作在不同构建上的差异见 [SDK 索引](sdk/README.md)。
+本页以仓库中的[代理源码](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)和插件清单为依据；当前插件标识 `0.6.2-dev.1`。工作区改动不等于已发布新版本；SDK 操作在不同构建上的差异见 [SDK 索引](sdk/README.md)。
 
 ## 目标和边界
 
@@ -44,7 +44,7 @@ flowchart LR
 | [调框高度读回回归](../scripts/text-frame-resize.test.mjs) | 用内存桩运行[随包调框配方](../skills/affinity-mcp/references/sdk-verified.md#text-tool-choice-and-refit)，核对写后高度为有限数且绝对误差严格小于 `1e-7` | 真实应用中的调框、排文和渲染结果见[构建记录](sdk/3.3.3.5004-macos.md#text-frame-fit) |
 | [`inspection-preview.mjs`](../skills/affinity-mcp/scripts/inspection-preview.mjs) | 用已导出 PNG 和同次核验的几何生成独立 SVG 检查图，标出完整 Bleed、Trim 与启用的 Margin，以棋盘底显示原图透明区；仅用 Node 内置模块 | 不连接 Affinity、不写工程、不改代理；不是原生辅助线开关或自动印前验收，SVG 的本地渲染与宿主交付另行验证 |
 | `docs/` 中的公共技术文档与根目录 `AGENTS.md` | 架构、版本记录、脱敏技术摘要及维护约定 | 仅在开发分支维护，不进入生产安装树；不能引用被 Git 忽略的内容 |
-| `assets/sdk-evidence/` | 开发文档和检查图回归使用的公开合成图片、几何夹具，含三框接排、界面文字转换、资源包失真对照、单框溢出显示/隐藏对照、单框整数高度搜索样本，以及两张 [Layout 三页跨页的 JPEG](sdk/evidence/2026-12-07-layout-page-geometry.md) | 不属于运行依赖，不进入 `main` 或生产安装包；真实 SDK 样本的适用范围见各证据页，图片不能推导完整功能通过 |
+| `assets/sdk-evidence/` | 开发文档和检查图回归使用的公开合成图片、几何夹具，含三框接排、界面文字转换、资源包失真对照、单框溢出显示/隐藏对照、单框整数高度搜索样本、两张 [Layout 三页跨页的 JPEG](sdk/evidence/2026-12-07-layout-page-geometry.md) 与[单跨页 RGB 出血导出 PNG](sdk/3.3.3.5004-macos.md#rgb-bleed-export) | 不属于运行依赖，不进入 `main` 或生产安装包；真实 SDK 样本的适用范围见各证据页，图片不能推导完整功能通过 |
 | 本地内部归档 | 原始问题、个人工作材料和实验原始输出 | 保持忽略，不作为 docs 的内容依赖或证据引用 |
 
 开发检查工具随仓提供 [Marked 18.4.0 的 ESM](../scripts/vendor/marked/marked.mjs) 和[许可证](../scripts/vendor/marked/LICENSE)，来源为[上游发布包](https://www.npmjs.com/package/marked/v/18.4.0)。HTML 扫描使用 parse5 分词器，由 parse5-sax-parser 处理命名空间和分词模式。链接检查器从同一模块导入 entities 的解码函数，在固定 README 版本指南链接时识别 HTML 属性中的字符引用。三个包的版本、许可与重建方法见[随仓模块说明](../scripts/vendor/parse5/README.md)。
@@ -136,7 +136,7 @@ SSE 流按 LF、CRLF 或裸 CR 分行：遇 CR 立即结束当前行，紧随的
 | 等待阶段 | 配置或实现值 | 范围 |
 | --- | --- | --- |
 | 首次 GET `/sse` 返回 | 30,000 ms | Fetch 响应返回后清除此计时器；不是整个 SSE 流寿命 |
-| 等待 endpoint | 50 次 × 100 ms | 最后一次等待结束后仍检查已收到的端点或流错误，再判定超时 |
+| 等待 endpoint | 5,000 ms | 收到有效 GET 响应体后独立计时。首个可解析的非空同源端点唤醒共享握手，随后继续读取 SSE。后续同源端点用于接下来的 POST。成功、流错、中止或超时均释放本次等待的计时器和监听器。 |
 | 上游响应 pending | AFFINITY_MCP_REQUEST_TIMEOUT_MS，默认 30,000 ms | 从注册 pending 开始；POST 未结束时归因 post 阶段，否则为 response 阶段 |
 | 单个 POST | 同一环境配置 | 与连接 AbortSignal 合并，也用于 initialize 请求及 initialized 通知 |
 
@@ -149,19 +149,19 @@ SSE 流按 LF、CRLF 或裸 CR 分行：遇 CR 立即结束当前行，紧随的
 | ZCode v4.0.0 | 共用配置的服务器级 `timeoutMs: 30000` 让建连和首次 `tools/list` 各有 30 秒等待时间，工具调用也使用该值。ZCode 原本允许有效的工具级 `_meta.timeoutMs` 覆盖服务器级时限；代理会从在线目录各页的工具元数据中移除该字段，11 个备用工具也不提供该字段。见[共用配置](../.mcp.json)、[插件解析](https://github.com/zai-org/zcode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/apps/zcode-cli/packages/adapters/src/plugins/mcp.ts#L215-L225)、[连接与发现](https://github.com/zai-org/zcode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/apps/zcode-cli/packages/adapters/src/mcp/index.ts#L1924-L1946)和[工具描述](https://github.com/zai-org/zcode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/apps/zcode-cli/packages/adapters/src/mcp/descriptor.ts#L30-L34)。 |
 | Claude Code 2.1.281 | 共用配置的服务器级 `timeout: 30000` 将工具调用时限设为 30 秒，优先于宿主环境变量 `MCP_TOOL_TIMEOUT`。服务器启动等待由 `MCP_TIMEOUT` 单独控制。见 [Anthropic 的工具调用时限](https://code.claude.com/docs/en/mcp#time-limits-on-mcp-tool-calls)。 |
 | Codex | [内联清单](../.codex-plugin/plugin.json)的 `tool_timeout_sec: 30` 将工具调用时限设为 30 秒；服务器启动等待另计。见 [Codex MCP 配置](https://developers.openai.com/codex/mcp/#other-configuration-options)。 |
-| Google Antigravity | [`mcp_config.json`](../mcp_config.json) 的 `timeoutSeconds: 30` 同时覆盖两段限制：将“连接服务器并首次列出工具”的合计上限与每次工具调用上限都设为 30 秒（取代默认 300 秒建连发现与 180 秒单次调用）。该配置只控制宿主等待上限，不修改代理自身的 `GET /sse`（30,000 ms）、endpoint 等待（50 × 100 ms）与 `AFFINITY_MCP_REQUEST_TIMEOUT_MS`（默认 30,000 ms）计时器。见 [Antigravity MCP 超时说明](https://antigravity.google/docs/mcp#mcp-server-timeouts)。 |
+| Google Antigravity | [`mcp_config.json`](../mcp_config.json) 的 `timeoutSeconds: 30` 同时覆盖两段限制：将“连接服务器并首次列出工具”的合计上限与每次工具调用上限都设为 30 秒（取代默认 300 秒建连发现与 180 秒单次调用）。该配置只控制宿主等待上限，不修改代理自身的 `GET /sse`（30,000 ms）、收到响应体后独立的 endpoint 事件等待（5,000 ms）与 `AFFINITY_MCP_REQUEST_TIMEOUT_MS`（默认 30,000 ms）计时器。见 [Antigravity MCP 超时说明](https://antigravity.google/docs/mcp#mcp-server-timeouts)。 |
 
 这些宿主时限不改变代理的 pending、POST 计时器及其环境变量覆盖；宿主计时器与代理内部计时器各自独立计时。连接检查器有独立的总时限和单次 RPC 时限，不由上述宿主字段设置。宿主等待超时也不表示应用中的操作已取消或回滚。
 
 请求结果以先到达的终止事件为准：SSE 成功或上游错误可以在 POST 还在等待时完成请求；之后即使 POST 报错，该错误仍会被观察到，但不改变已经交付的结果。等待超时会移除 pending，此后的迟到成功或错误一律丢弃，不补发第二次响应。SSE 解析失败或断线会拒绝当前 pending，后续新请求可以重新连接。
 
-工具一旦尝试提交，之后的传输失败或上游错误都保守记为 outcome=unknown，此时应先读回文档的实际状态。not_submitted 只表示本次业务工具没有提交（例如建连或初始化失败），不能据此推断历史操作状态。客户端取消只能阻止尚在本地等待连接的调用提交；代理不会取消或回滚应用里已在运行的脚本。
+工具一旦尝试提交，之后的传输失败或上游错误都保守记为 outcome=unknown，此时按下文恢复适用的连接前提与目标身份，再读回文档的实际状态。not_submitted 只表示本次业务工具没有提交（例如建连或初始化失败），不能据此推断历史操作状态。客户端取消只能阻止尚在本地等待连接的调用提交；代理不会取消或回滚应用里已在运行的脚本。
 
 上游请求的回复如果 POST 失败，代理会关闭它所属的连接，并拒绝尚未完成的 pending。后续清理保留最先观察到的连接故障，已经交付的结果不会再补一次响应。退役连接上的异步错误只影响原连接。
 
 握手期间，代理收到初始化响应、准备校验结果字段时，会先检查流上是否已经记录故障。例如同一次读取中先收到初始化结果、随后收到空端点，等待工具调用的一方会得到 `endpoint` 错误和 `not_submitted`，初始化通知与工具请求都不会发出。
 
-连接失败、HTTP 错误、脚本错误、权限拒绝和工具超时需要分别定位。超时或断线后，应用可能已改动文档，而代理没有回滚机制；应先重读 preamble 和文档身份，确认实际状态，再决定后续。[Skill 恢复要求](../skills/affinity-mcp/SKILL.md)、[版本样本的错误边界](sdk/3.3.0.4850.md#errors)。
+同一 stdio 进程里，上游 SSE 重连不会向宿主重新发送初始化说明。每次新的 Affinity 上游连接或 preamble 拒绝后，Agent 都须重新读取 preamble 并仅读取当前脚本所需的受影响 SDK 主题，在调用受约束原生接口或写入 struct 字段前核对参数范围。UUID 失效时要重新识别目标。写入已尝试提交且 `outcome=unknown` 本身不能证明重连。以上条件可同时成立，应先恢复适用的连接前提和目标身份，再把实际后态与原基线和预期结果比对。空回包、截断、`isError=false` 但正文含 `Error:` 也要核实后态。原脚本仍可能运行时，一次读回没有变化不能证明写入缺失。只补做能证明缺失的部分，身份或结果仍有歧义就停止，禁止盲重放。[Skill 恢复要求](../skills/affinity-mcp/SKILL.md)、[版本样本的错误边界](sdk/3.3.0.4850.md#errors)。
 
 ## 运行和状态归属
 

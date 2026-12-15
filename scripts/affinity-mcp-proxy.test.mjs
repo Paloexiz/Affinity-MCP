@@ -92,6 +92,12 @@ writeProductionFiles(scratch, pluginFiles, revision, name => ({
   bytes: fixtureBytes(name), mode: statSync(join(root, name)).mode & 0o777,
 }));
 checkProductionTree(scratch, pluginFiles, fixtureBytes);
+const skillMarkdown = pluginFiles.filter(file => file.path.startsWith("skills/affinity-mcp/") && file.path.endsWith(".md"));
+assert.equal(skillMarkdown.length, 6);
+for (const { path, source } of skillMarkdown) {
+  assert.deepEqual(readFileSync(join(scratch, path)), fixtureBytes(source), path);
+  console.log(`PASS candidate Markdown bytes: ${path}`);
+}
 
 // Exercise the real process boundary; no Affinity documents are touched.
 const streams = new Map();
@@ -110,8 +116,8 @@ let routeProbe;
 let preambleContentOverride;
 let initializeResultOverride;
 let heldPost;
-function holdNextPost(method) {
-  heldPost = { method, received: Promise.withResolvers(), release: Promise.withResolvers(), closed: Promise.withResolvers() };
+function holdNextPost(method, toolName) {
+  heldPost = { method, toolName, received: Promise.withResolvers(), release: Promise.withResolvers(), closed: Promise.withResolvers() };
   replyGates.add(heldPost.release);
   return heldPost;
 }
@@ -185,7 +191,7 @@ async function handleRequest(req, res) {
   assert.ok(stream, "A POST requires a session created by the SSE service");
   assert.equal(req.url, routeProbe?.post ?? "/message?session=" + connection, "Every POST uses the advertised endpoint path");
   calls.push(msg);
-  if (heldPost && heldPost.method === msg.method) {
+  if (heldPost && heldPost.method === msg.method && (!heldPost.toolName || msg.params?.name === heldPost.toolName)) {
     const gate = heldPost;
     heldPost = undefined;
     res.once("close", () => gate.closed.resolve(res.writableEnded));
@@ -462,6 +468,13 @@ async function check(framed, launch, label = "direct", timeout, diagnostics = fa
     const connectionsBeforeInitialize = session;
     const initialized = (await rpc("initialize", initialization)).result;
     assert.equal(initialized.protocolVersion, "2025-11-25");
+    for (const requirement of [/new upstream Affinity connection/i, /preamble refusal/i, /affected SDK topics/i,
+      /needed for the current script/i, /native ranges before constrained calls/i,
+      /stdio.*initialize/i, /re-identify.*UUID/i, /outcome=unknown/, /baseline.*intended result/i,
+      /unknown outcome alone.*reconnect/i, /unchanged readback.*missing/i, /empty or truncated/i,
+      /Error:.*isError=false/i, /work proven missing/i, /stop on ambiguity/i, /never replay/i]) {
+      assert.match(initialized.instructions, requirement);
+    }
     const info = initialized.serverInfo;
     assert.equal(info.name, codex.name);
     assert.equal(info.version, codex.version);
@@ -646,9 +659,11 @@ async function check(framed, launch, label = "direct", timeout, diagnostics = fa
         send({ id: otherId, method: "tools/call", params: { name: "other_call" } });
         send({ method: "notifications/cancelled", params: { requestId: otherId, reason: 42 } });
         send({ method: "notifications/cancelled", params: { requestId: cancelledId, reason: "stop" } });
+        const replacement = failedHandshake ? undefined : waitForResponse(cancelledId, "replacement");
+        if (replacement) send({ id: cancelledId, method: "tools/call", params: { name: "replacement_call" } });
         await rpc("ping"); // The proxy processed the cancellation before we release the handshake.
         assert.deepEqual(calls.slice(start).map(call => call.method), ["initialize"]);
-        const businessPost = failedHandshake ? undefined : holdNextPost("tools/call");
+        const businessPost = failedHandshake ? undefined : holdNextPost("tools/call", "other_call");
         if (failedHandshake) initializeResultOverride = {};
         const otherResponse = waitForResponse(otherId, "other tool call");
         handshake.release.resolve();
@@ -659,8 +674,10 @@ async function check(framed, launch, label = "direct", timeout, diagnostics = fa
           businessPost.release.resolve();
         }
         const response = await otherResponse;
-        assert.deepEqual(calls.slice(start).filter(call => call.method === "tools/call").map(call => call.params.name),
-          failedHandshake ? [] : ["other_call"]);
+        if (replacement) assert.ok((await replacement).result);
+        assert.equal(calls.slice(start).filter(call => call.method === "initialize").length, 1);
+        assert.deepEqual(calls.slice(start).filter(call => call.method === "tools/call").map(call => call.params.name).sort(),
+          failedHandshake ? [] : ["other_call", "replacement_call"]);
         if (failedHandshake) assert.equal(response.error.data.outcome, "not_submitted");
         else {
           assert.ok(response.result);
@@ -676,6 +693,7 @@ async function check(framed, launch, label = "direct", timeout, diagnostics = fa
         const failure = (await rpc("tools/call", { name: "never_submitted" }, 7000)).error;
         assert.equal(failure.data.phase, phase, mode);
         assert.equal(failure.data.outcome, "not_submitted", mode);
+        if (mode === "endpoint_missing") assert.equal(failure.data.cause, "Timed out waiting for endpoint");
         if (mode === "endpoint_empty" || mode === "endpoint_whitespace") assert.equal(failure.data.cause, "empty endpoint");
         assert.equal(calls.filter(c => c.method === "tools/call").length, submitted, mode);
       }
@@ -763,11 +781,20 @@ async function checkSseLineEndings(eol, split = false, incomplete = false, field
   const proxy = join(root, "skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs");
   const observer = `
     const NativeDecoder = globalThis.TextDecoder;
+    const fetch = globalThis.fetch;
+    let endpointAt;
+    globalThis.fetch = function (url, options) {
+      if (options.method === "POST" && JSON.parse(options.body).method === "initialize" && endpointAt !== undefined) {
+        process.send({ initializeDelayMs: Number(process.hrtime.bigint() - endpointAt) / 1e6 });
+      }
+      return fetch(url, options);
+    };
     let nextId = 0;
     globalThis.TextDecoder = class extends NativeDecoder {
       constructor(...args) { super(...args); this.observerId = ++nextId; }
       decode(...args) {
         const result = super.decode(...args);
+        if (result.includes("event: endpoint") && endpointAt === undefined) endpointAt = process.hrtime.bigint();
         if (args[1]?.stream && args[0]?.byteLength && process.connected) {
           process.send({ decoder: this.observerId, bytes: Array.from(args[0]) });
         }
@@ -788,10 +815,12 @@ async function checkSseLineEndings(eol, split = false, incomplete = false, field
     stdio: observed ? ["pipe", "pipe", "pipe", "ipc"] : ["pipe", "pipe", "pipe"],
   });
   const decoded = new Map();
+  const initializeDelays = [];
   const parsed = [];
   let decodedWait;
   const hasDecoded = prefix => [...decoded.values()].some(bytes => bytes.length >= prefix.length && bytes.subarray(0, prefix.length).equals(prefix));
   child.on("message", message => {
+    if (message.initializeDelayMs !== undefined) { initializeDelays.push(message.initializeDelayMs); return; }
     if (message.parsed !== undefined) { parsed.push(message.parsed); return; }
     decoded.set(message.decoder, Buffer.concat([decoded.get(message.decoder) ?? Buffer.alloc(0), Buffer.from(message.bytes)]));
     if (decodedWait && hasDecoded(decodedWait.prefix)) { decodedWait.resolve(); decodedWait = undefined; }
@@ -831,11 +860,145 @@ async function checkSseLineEndings(eol, split = false, incomplete = false, field
       const call = calls.at(-1);
       assert.deepEqual(parsed, [`{"jsonrpc":"2.0","id":${call.id},\n\n"result":${JSON.stringify(reply.result)}}\n`], "Every empty data field appends one LF before JSON parsing");
     }
+    if (split) {
+      assert.equal(initializeDelays.length, 1);
+      console.log(`MEASURE local HTTP/SSE: endpoint chunk decoded to initialize fetch = ${initializeDelays[0].toFixed(3)} ms`);
+    }
     console.log(`PASS SSE ${JSON.stringify(eol)}${split ? " split CRLF, mixed endings, observed UTF-8 split" : ""}${incomplete ? " incomplete EOF is discarded" : ""}${fields ? ` fields ${JSON.stringify(fields)}` : ""}`);
   } finally {
     clearTimeout(timer);
     sseProbe = undefined;
     if (child.exitCode === null) child.kill();
+  }
+}
+
+// This child controls the response body's chunks and the order at the five-second deadline.
+// The production proxy still owns its reader, timers, abort handlers and stdio protocol.
+async function observeEndpoint(mode, proxyUrl) {
+  const { getEventListeners } = await import("node:events");
+  const { writeSync } = await import("node:fs");
+  const timerStart = globalThis.setTimeout, timerClear = globalThis.clearTimeout;
+  const posts = [];
+  let signal, source, timer, expire, cleared = 0, armed = 0, firstRead = true;
+  const endpoint = "event: endpoint\ndata: /first\n\n";
+  const enqueue = text => source.enqueue(new TextEncoder().encode(text));
+  globalThis.setTimeout = (callback, delay, ...args) => {
+    if (delay !== 5000) return timerStart(callback, delay, ...args);
+    armed++;
+    expire = callback;
+    timer = timerStart(callback, delay, ...args);
+    return timer;
+  };
+  globalThis.clearTimeout = handle => {
+    if (handle === timer) cleared++;
+    return timerClear(handle);
+  };
+  globalThis.fetch = async (url, options) => {
+    if (options.method !== "POST") {
+      signal = options.signal;
+      if (mode === "reader-throws") {
+        return {
+          ok: true,
+          body: {
+            getReader() {
+              process.send({ armed, listeners: getEventListeners(signal, "abort").length });
+              throw new Error("reader locked");
+            },
+          },
+        };
+      }
+      const body = new ReadableStream({ start(controller) { source = controller; } });
+      if (mode === "immediate") enqueue(endpoint);
+      const reader = body.getReader();
+      return { ok: true, body: { getReader: () => ({
+        read() {
+          if (firstRead) {
+            firstRead = false;
+            process.send({ armed, listeners: getEventListeners(signal, "abort").length });
+          }
+          return reader.read();
+        },
+        releaseLock: () => reader.releaseLock(),
+      }) } };
+    }
+    const msg = JSON.parse(options.body);
+    posts.push([msg.method, new URL(url).pathname]);
+    if (msg.id !== undefined) {
+      const result = msg.method === "initialize"
+        ? { protocolVersion: msg.params.protocolVersion, capabilities: {}, serverInfo: { name: "sample", version: "1" } }
+        : { content: [] };
+      // One reader result contains the second address before the initialize response.
+      const update = msg.method === "initialize" ? "event: endpoint\ndata: /second\n\n" : "";
+      enqueue(update + "data: " + JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }) + "\n\n");
+    }
+    return { ok: true };
+  };
+  process.on("message", action => {
+    if (action === "before-deadline") {
+      enqueue(endpoint);
+      setImmediate(() => { if (!cleared) expire(); });
+    }
+    if (action === "after-deadline") { expire(); enqueue(endpoint); }
+    if (action === "invalid-chunk") enqueue(endpoint + "event: endpoint\ndata:\n\n");
+    if (action === "stream-eof") source.close();
+    if (action === "SIGINT" || action === "SIGTERM") process.emit(action);
+  });
+  process.channel.unref();
+  process.on("exit", () => writeSync(2, "ENDPOINT " + JSON.stringify({
+    armed, cleared, listeners: getEventListeners(signal, "abort").length, posts,
+  }) + "\n"));
+  await import(proxyUrl);
+}
+
+async function checkEndpointWait(framed, mode) {
+  const script = `(${observeEndpoint.toString()})(${JSON.stringify(mode)}, ${JSON.stringify(new URL("../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs", import.meta.url).href)})`;
+  const child = spawn(process.execPath, ["--input-type=module", "--eval", script], {
+    env: { ...process.env, AFFINITY_MCP_BASE_URL: "http://localhost:6767", AFFINITY_MCP_REQUEST_TIMEOUT_MS: "300" },
+    stdio: ["pipe", "pipe", "pipe", "ipc"],
+  });
+  const closed = once(child, "close");
+  const ready = once(child, "message");
+  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "sample" } });
+  let stdout = "", stderr = "";
+  const reply = Promise.withResolvers();
+  child.stdout.setEncoding("utf8").on("data", chunk => {
+    stdout += chunk;
+    if (framed) {
+      const header = stdout.match(/^Content-Length: (\d+)\r\n\r\n/);
+      if (header && Buffer.byteLength(stdout.slice(header[0].length)) === Number(header[1])) reply.resolve(stdout.slice(header[0].length));
+    } else if (stdout.endsWith("\n")) reply.resolve(stdout);
+  });
+  child.stderr.setEncoding("utf8").on("data", chunk => stderr += chunk);
+  try {
+    child.stdin.write(framed ? `Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}` : body + "\n");
+    const [observation] = await waitFor(ready, "endpoint wait armed before first read");
+    assert.deepEqual(observation, { armed: 1, listeners: 1 });
+    const success = mode === "immediate" || mode === "before-deadline";
+    if (mode === "stdin-eof") child.stdin.end();
+    else if (mode === "oversize") child.stdin.write(framed ? "Content-Length: 16777217\r\n\r\n" : "x".repeat(16777217));
+    else if (mode.startsWith("SIG") && process.platform !== "win32") child.kill(mode);
+    else if (mode !== "immediate" && mode !== "reader-throws") child.send(mode);
+    if (success || ["missing", "after-deadline", "invalid-chunk", "stream-eof", "reader-throws"].includes(mode)) {
+      const response = JSON.parse(await waitFor(reply.promise, mode, mode === "missing" ? 7500 : 2500));
+      if (success) assert.deepEqual(response.result, { content: [] });
+      else {
+        const cause = { missing: "Timed out waiting for endpoint", "after-deadline": "Timed out waiting for endpoint", "invalid-chunk": "empty endpoint", "stream-eof": "connection closed", "reader-throws": "reader locked" }[mode];
+        assert.deepEqual(response.error.data, { phase: mode === "stream-eof" || mode === "reader-throws" ? "sse" : "endpoint", cause, outcome: "not_submitted" });
+      }
+      child.stdin.end();
+    }
+    assert.deepEqual(await waitFor(closed, mode + " shutdown"), [mode === "oversize" ? 1 : 0, null], stderr);
+    const lines = stderr.trimEnd().split("\n");
+    const report = lines.pop();
+    assert.match(report, /^ENDPOINT /);
+    assert.deepEqual(JSON.parse(report.slice(9)), {
+      armed: 1, cleared: 1, listeners: 0,
+      posts: success ? [["initialize", "/first"], ["notifications/initialized", "/second"], ["tools/call", "/second"]] : [],
+    });
+    assert.deepEqual(lines, mode === "oversize" ? ["Affinity MCP stdio message exceeds the input limit"] : []);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    await closed;
   }
 }
 
@@ -1097,6 +1260,12 @@ async function checkBasePaths() {
 let suiteSucceeded = false;
 try {
   await checkBasePaths();
+  for (const framed of [false, true]) {
+    for (const mode of ["immediate", "before-deadline", "after-deadline", "missing", "invalid-chunk", "stream-eof", "reader-throws", "stdin-eof", "SIGINT", "SIGTERM", "oversize"]) {
+      await checkEndpointWait(framed, mode);
+    }
+    console.log(`PASS endpoint order, replacement, cleanup and shutdown (${framed ? "Content-Length" : "newline"})`);
+  }
   await checkStdioDetection();
   await checkStdioLimits();
   await checkSseLineEndings("\r");

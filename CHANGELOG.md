@@ -2,6 +2,18 @@
 
 English | [简体中文](CHANGELOG.zh-cn.md)
 
+## Unreleased
+
+### 0.6.2-dev.1
+
+#### Changed
+
+- On each new upstream Affinity connection (including read-only inventory), the proxy instructions and bundled Skill require reading the SDK preamble and only the affected topics needed for the current script, checking native parameter ranges before constrained calls or struct writes. The bundled Skill defers write declarations until after inventory, routes single-object transforms, batches, geometry, renders, and exports directly, and confirms selection membership before selection renders or node-selection exports.
+- When a text replacement reaches the last visible character of a story, the bundled Skill captures and compares glyph and paragraph formatting runs through the end of the story (including any trailing terminator). For equal-length digit replacements in the final run of an unlinked single text frame, it also covers preserving a differently styled paragraph terminator within the same compound edit (attribute and undo readback verified; visual verification is still required per task).
+- For full-bleed PDF and PNG deliveries, the bundled Skill verifies all four outer edges and colours of each deliverable and distinguishes native Affinity exports from locally post-processed files.
+- The proxy replaces periodic polling for the SSE endpoint with an event-driven wait (keeping the 5-second timeout limit), starting upstream initialization as soon as a valid endpoint arrives.
+- After an uncertain write (unknown outcome, empty or truncated output, or error text returned without an error flag), the proxy instructions and bundled Skill require restoring connection prerequisites and target identity, comparing actual state with the original baseline and intended result, and never replaying writes blindly. The bundled Skill also covers re-identifying a reopened document by its persistent identity.
+
 ## 2026-12-14
 
 ### 0.6.1

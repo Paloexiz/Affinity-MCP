@@ -9,8 +9,8 @@
 
 | 维度 | 已知值 | 依据与限制 |
 | --- | --- | --- |
-| 仓库插件版本 | `0.6.1` | [Codex 清单](../../.codex-plugin/plugin.json)、[共用插件清单](../../.claude-plugin/plugin.json)、[市场条目](../../.claude-plugin/marketplace.json)、[Antigravity 清单](../../.antigravity-plugin/plugin.json)；这是静态仓库值，实际交付状态按[版本说明](../versioning.md)另行核对 |
-| 代理报告版本 | `0.6.1` | [代理源码](../../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs) 中的 `clientInfo.version` 与 `serverInfo.version`；静态声明，不是运行时握手证据 |
+| 仓库插件版本 | `0.6.2-dev.1` | [Codex 清单](../../.codex-plugin/plugin.json)、[共用插件清单](../../.claude-plugin/plugin.json)、[市场条目](../../.claude-plugin/marketplace.json)、[Antigravity 清单](../../.antigravity-plugin/plugin.json)；这是静态仓库值，实际交付状态按[版本说明](../versioning.md)另行核对 |
+| 代理报告版本 | `0.6.2-dev.1` | [代理源码](../../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs) 中的 `clientInfo.version` 与 `serverInfo.version`；静态声明，不是运行时握手证据 |
 | MCP 协议默认值 | `2025-11-25` | [共用配置](../../.mcp.json)、[Antigravity 配置](../../mcp_config.json)与[代理源码](../../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)；不是 SDK 版本或协议全面兼容认证 |
 | 历史能力基线 | `3.2.3.4646` | [3.2.3.4646 记录](3.2.3.4646.md)所列固定提交来源，截至 2026-09-11；历史转录，没有独立复验结果 |
 | 样本构建 | `Affinity 3.3.0.4850 Win32 (Sep 11 2026)` | [脱敏证据摘要](evidence/2026-10-08.md) A-01，观察于 2026-10-08；括号内是应用自报字符串，不作为发布日期 |
@@ -24,6 +24,7 @@
 | MacOS 单框缩高/溢出补测 | `Affinity 3.3.3.5004 MacOS (Oct 30 2026)` | [I-01～I-05](evidence/2026-12-02-text-frame-fit.md)，观察于 2026-12-02，运行安装插件与代理握手 `0.5.4`（SHA-256 见 I-01）、`app.buildVersion=3`、`Environment.sdkVersionStr="0.1"`、Codex 宿主身份单独记录，不以当时仓库静态版本 `0.6.0-dev.1` 代填 |
 | 同构建单框测高补测 | `Affinity 3.3.3.5004 MacOS (Oct 30 2026)` | [I-06](3.3.3.5004-macos.md#integer-height-search)，观察于 2026-12-05，SDK 自报 `0.1`；当时仓库静态清单为 `0.6.0` 候选，实际安装副本、运行代理握手版本及宿主精确版本未记录，不继承 I-01 的 `0.5.4` 运行身份 |
 | 同构建 Layout 多页跨页补测 | `Affinity 3.3.3.5004 MacOS (Oct 30 2026)` | [J-01～J-03](evidence/2026-12-07-layout-page-geometry.md)，观察于 2026-12-07，SDK 自报 `0.1`。运行代理 `0.5.4` 的身份由加载副本与文件哈希核对。该次仓库清单版本、代理握手读数及宿主精确版本未单列。2026-12-08 两次重建居中配图时，运行代理均在握手中报告 `0.6.0` |
+| 同构建 RGB 出血导出与段尾格式补测 | `Affinity 3.3.3.5004 MacOS` | [K-01](3.3.3.5004-macos.md#rgb-bleed-export)、[L-01](3.3.3.5004-macos.md#terminal-glyph)，观察于 2026-12-09；SDK 独立版本未取得；客户端经 stdio 加载 `0.6.1-dev.1` 基线副本，代理 SHA-256 为 `9f4f2a139707346934e7e7daba816715df17d6c61367230ba1f304121844a02b`，客户端精确版本未记录 |
 | SDK 自报字段 | 此前样本未记录；F-01 读到 `Environment.sdkVersionStr="0.1"`；I-01 同样读到 `"0.1"` | V8 字段在 F-01 为 11.5.150.4；分别与各自构建（`buildVersion=1`/`3`）、官网 `/33001/` 和插件身份分开，不回填旧实验 |
 | Win32 样本的安装插件/宿主精确版本 | 原始样本未完整记录 | 仓库版本已知，不意味着每次运行加载的副本和宿主都已锁定 |
 | MacOS 批量样本的插件身份 | `0.4.3`，安装副本与对应仓库代理 hash 一致 | B-01；这是该次观察时的身份，宿主精确版本未记录，不随开发候选递增或扩展到后续其他实验 |
@@ -35,9 +36,9 @@
 | [3.2.3.4646](3.2.3.4646.md) | README 声明的历史基线与随包 reference 中的案例摘要 | 查旧限制及其证据缺口；不能视为该构建全部案例的独立验证 |
 | [3.3.0.4850 Win32](3.3.0.4850.md) | 2026-10-08 一次性未保存样本文档、只读接口检查及原始回包 | 以具体用例为单位判断，不继承旧版的整张成功清单 |
 | [3.3.1.4940 MacOS](3.3.1.4940-macos.md) | 2026-10-19 批量/预览；2026-10-20 海报 Margin/Bleed、完整预览与光学对齐；2026-10-21 文本流/关闭、SDK 入口、基础对象/布尔/字符、文件/导出/保存重开；2026-10-22 已有路径画笔、三框跨 spread 链、混排/框架重排、多页导出、异步保存与资源包反例 | 各实验身份与操作分别记录；入口存在、限定样本通过和未验证项分开，不证明整个 SDK 可用或 Agent 工作流提速 |
-| [3.3.3.5004 MacOS](3.3.3.5004-macos.md) | 2026-12-02 盘点单框接口，实测溢出读回与显隐、已知高度缩框、连续调框和候选底边收紧，记录末尾空段反例。2026-12-05 补测[整数高度搜索](3.3.3.5004-macos.md#integer-height-search)。2026-12-07 在[两个三页 Layout 跨页](3.3.3.5004-macos.md#layout-page-geometry)核对页索引、不等宽分界、文档边距与出血，并比较包含子对象时的相同外框 | 两个固定宽度单框的候选高度均容纳排文与末行笔画，链接框和绕排超出该次搜索范围。Layout 样本的单页原生 Trim 与逐页覆盖状态仍未知 |
+| [3.3.3.5004 MacOS](3.3.3.5004-macos.md) | 2026-12-02 盘点单框接口，实测溢出读回与显隐、已知高度缩框、连续调框和候选底边收紧，记录末尾空段反例；2026-12-05 补测[整数高度搜索](3.3.3.5004-macos.md#integer-height-search)；2026-12-07 在[两个三页 Layout 跨页](3.3.3.5004-macos.md#layout-page-geometry)核对页索引、不等宽分界、文档边距与出血，并比较包含子对象时的相同外框；2026-12-09 补测[单跨页 RGB 出血导出](3.3.3.5004-macos.md#rgb-bleed-export)与[段尾格式样本](3.3.3.5004-macos.md#terminal-glyph) | 两个固定宽度单框的候选高度均容纳排文与末行笔画，链接框和绕排超出搜索范围；Layout 的单页原生 Trim 与逐页覆盖仍未知；RGB 出血 PNG 依赖本地 PDF 裁切盒与栅格化后处理（未覆盖透明、专色、PDF/X、多页或旋转页面）；段尾保留复合命令只有首次写入及撤销的属性读回，未作独立视觉检查 |
 
-上述文本与画笔实验的[十二张原生 PNG 配图](3.3.3.5004-macos.md#native-png-samples)来自 3.3.3.5004 上重建的合成样本。本索引仅收录表中注明的构建、平台和用例，未收录中间构建的实测结果。
+上述文本与画笔实验的[十二张原生 PNG 配图](3.3.3.5004-macos.md#native-png-samples)来自 3.3.3.5004 上重建的合成样本。本索引仅收录这里注明的构建、平台和用例。
 
 ## 关键差异
 

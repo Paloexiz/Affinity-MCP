@@ -2,8 +2,8 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "affinity-mcp",
   "displayName": "Community Tools for Affinity by Canva",
-  "version": "0.6.2",
-  "description": "Unofficial community plugin connecting to Affinity by Canva's local MCP server for SDK scripting and document previews.",
+  "version": "0.6.3",
+  "description": "Unofficial community plugin connecting to Affinity by Canva (Photo, Designer, Publisher) over local MCP for SDK scripting, typography, layout, exports, and document previews.",
   "logo": "assets/affinity-mcp-icon.svg",
   "suggestedPrompts": [
     "Read the Affinity SDK preamble.",
@@ -19,9 +19,18 @@
   "license": "MIT",
   "keywords": [
     "affinity",
+    "affinity-by-canva",
+    "affinity-photo",
+    "affinity-designer",
+    "affinity-publisher",
     "canva",
     "mcp",
+    "local-mcp",
+    "stdio-proxy",
     "scripting",
-    "design"
+    "design",
+    "typography",
+    "layout",
+    "export"
   ]
 }

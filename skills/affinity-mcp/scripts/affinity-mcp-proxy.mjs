@@ -210,7 +210,7 @@ class AffinitySseClient {
     const initialized = await this.request("initialize", {
       protocolVersion: AFFINITY_PROTOCOL_VERSION,
       capabilities: {},
-      clientInfo: { name: "affinity-mcp-proxy", version: "0.6.2" },
+      clientInfo: { name: "affinity-mcp-proxy", version: "0.6.3" },
     });
     controller.signal.throwIfAborted();
     if (typeof initialized.protocolVersion !== "string" || !isObject(initialized.capabilities) ||
@@ -594,7 +594,7 @@ async function handleMessage(message) {
         sendResult(message.id, {
           protocolVersion: CLIENT_PROTOCOL_VERSION,
           capabilities: { tools: {} },
-          serverInfo: { name: "affinity-mcp", version: "0.6.2" },
+          serverInfo: { name: "affinity-mcp", version: "0.6.3" },
           instructions:
             "On each new upstream Affinity connection, or after a preamble refusal, read the 'preamble' with read_sdk_documentation_topic and read only the affected SDK topics needed for the current script (including read-only inventory), checking native ranges before constrained calls or struct writes. " +
             "An upstream SSE reconnect in the same stdio process does not repeat the host initialize handshake. Re-identify the target if its UUID is invalid. " +

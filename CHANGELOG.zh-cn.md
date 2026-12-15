@@ -4,6 +4,12 @@
 
 ## 2026-12-15
 
+### 0.6.3
+
+#### 变更
+
+- 更新 Codex、Claude Code、ZCode 与 Google Antigravity 四份插件清单的目录描述与检索关键词，明确标注 Affinity by Canva（Photo、Designer、Publisher）并补充 SDK 脚本、排版、版式、导出与文档预览等用途说明。
+
 ### 0.6.2
 
 #### 变更

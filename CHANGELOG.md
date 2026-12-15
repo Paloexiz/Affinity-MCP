@@ -4,6 +4,12 @@ English | [简体中文](CHANGELOG.zh-cn.md)
 
 ## 2026-12-15
 
+### 0.6.3
+
+#### Changed
+
+- Updated plugin listing descriptions and search keywords across the Codex, Claude Code, ZCode, and Google Antigravity manifests to name Affinity by Canva (Photo, Designer, Publisher) and cover SDK scripting, typography, layout, exports, and document previews.
+
 ### 0.6.2
 
 #### Changed

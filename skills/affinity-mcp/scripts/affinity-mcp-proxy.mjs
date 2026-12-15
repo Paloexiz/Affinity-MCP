@@ -163,7 +163,7 @@ class AffinitySseClient {
     this.nextId = 1;
     this.connected = false;
     this.connecting = null;
-    this.streamError = null;
+    this.finishEndpointWait = null;
   }
 
   async connect() {
@@ -184,7 +184,6 @@ class AffinitySseClient {
     this.close();
     this.controller = new AbortController();
     const controller = this.controller;
-    this.streamError = null;
     const timer = setTimeout(() => controller.abort(), 30000);
     let res;
     try {
@@ -203,14 +202,17 @@ class AffinitySseClient {
     if (!res.ok || !res.body) {
       throw failure("connect", `SSE HTTP ${res.status}`);
     }
+    const endpointReady = this.#waitForEndpoint(controller);
+    endpointReady.catch(() => {});
     this.#readSse(res.body, controller);
-    await this.#waitForEndpoint(controller);
+    await endpointReady;
+    controller.signal.throwIfAborted();
     const initialized = await this.request("initialize", {
       protocolVersion: AFFINITY_PROTOCOL_VERSION,
       capabilities: {},
-      clientInfo: { name: "affinity-mcp-proxy", version: "0.6.1" },
+      clientInfo: { name: "affinity-mcp-proxy", version: "0.6.2" },
     });
-    if (this.streamError) throw this.streamError;
+    controller.signal.throwIfAborted();
     if (typeof initialized.protocolVersion !== "string" || !isObject(initialized.capabilities) ||
         !isObject(initialized.serverInfo) || typeof initialized.serverInfo.name !== "string" ||
         typeof initialized.serverInfo.version !== "string") {
@@ -220,8 +222,9 @@ class AffinitySseClient {
       throw failure("upstream", "Unsupported upstream protocol version", "initialize");
     }
     await this.#post({ jsonrpc: "2.0", method: "notifications/initialized", params: {} }, controller);
-    if (this.controller !== controller || controller.signal.aborted || this.streamError || !this.endpointPath) {
-      throw this.streamError || failure("sse", "connection closed during initialization");
+    controller.signal.throwIfAborted();
+    if (this.controller !== controller || !this.endpointPath) {
+      throw failure("sse", "connection closed during initialization");
     }
     this.connected = true;
   }
@@ -229,17 +232,12 @@ class AffinitySseClient {
   close() {
     this.connected = false;
     this.endpointPath = null;
-    if (this.controller) this.controller.abort();
+    this.controller?.abort(failure("sse", "connection closed"));
     this.controller = null;
-    for (const { reject, timer, method } of this.pending.values()) {
-      clearTimeout(timer);
-      reject(failure("sse", "connection closed", method));
-    }
-    this.pending.clear();
+    this.#clearPending("sse", "connection closed");
   }
 
   #readSse(body, controller) {
-    const reader = body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
     let eventName = "";
@@ -247,7 +245,9 @@ class AffinitySseClient {
     let skipLF = false;
 
     (async () => {
+      let reader;
       try {
+        reader = body.getReader();
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
@@ -281,7 +281,7 @@ class AffinitySseClient {
       } catch (err) {
         this.#endStream(controller, err.data ? err : failure("sse", err.message));
       } finally {
-        reader.releaseLock();
+        reader?.releaseLock();
       }
     })();
   }
@@ -298,6 +298,7 @@ class AffinitySseClient {
           throw new Error("endpoint must use the configured server origin");
         }
         this.endpointPath = endpoint.href;
+        this.finishEndpointWait?.();
       } catch (err) {
         throw failure("endpoint", err.message);
       }
@@ -341,30 +342,44 @@ class AffinitySseClient {
     }
   }
 
-  #endStream(controller, err) {
-    if (this.controller !== controller || this.streamError) return;
-    this.streamError = err;
-    this.connected = false;
-    this.endpointPath = null;
+  #clearPending(phase, cause) {
     for (const { reject, timer, method } of this.pending.values()) {
       clearTimeout(timer);
-      reject(failure(err.data.phase, err.data.cause, method));
+      reject(failure(phase, cause, method));
     }
     this.pending.clear();
-    controller.abort();
   }
 
-  async #waitForEndpoint(controller) {
-    for (let waitsLeft = 50; !this.endpointPath; waitsLeft--) {
-      if (this.streamError) throw this.streamError;
-      if (controller.signal.aborted) throw failure("sse", "connection closed");
-      if (waitsLeft === 0) throw failure("endpoint", "Timed out waiting for endpoint");
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
+  #endStream(controller, err) {
+    if (this.controller !== controller || controller.signal.aborted) return;
+    this.connected = false;
+    this.endpointPath = null;
+    this.#clearPending(err.data.phase, err.data.cause);
+    controller.abort(err);
+  }
+
+  #waitForEndpoint(controller) {
+    const { signal } = controller;
+    if (signal.aborted) return Promise.reject(signal.reason);
+    if (this.endpointPath) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.#endStream(controller, failure("endpoint", "Timed out waiting for endpoint"));
+      }, 5000);
+      const finish = () => {
+        this.finishEndpointWait = null;
+        clearTimeout(timer);
+        signal.removeEventListener("abort", finish);
+        if (signal.aborted) reject(signal.reason);
+        else resolve();
+      };
+      this.finishEndpointWait = finish;
+      signal.addEventListener("abort", finish, { once: true });
+    });
   }
 
   async request(method, params) {
-    if (!this.endpointPath) throw this.streamError || failure("endpoint", "endpoint is not ready");
+    if (!this.endpointPath) throw this.controller?.signal.reason || failure("endpoint", "endpoint is not ready");
     const id = this.nextId++;
     let postComplete = false;
     const result = new Promise((resolve, reject) => {
@@ -394,8 +409,7 @@ class AffinitySseClient {
 
   async #post(payload, controller = this.controller) {
     if (!controller || this.controller !== controller) throw failure("sse", "connection closed");
-    if (this.streamError) throw this.streamError;
-    if (controller.signal.aborted) throw failure("sse", "connection closed");
+    controller.signal.throwIfAborted();
     if (!this.endpointPath) throw failure("endpoint", "endpoint is not ready");
     try {
       const res = await fetch(this.endpointPath, {
@@ -407,7 +421,7 @@ class AffinitySseClient {
       });
       if (!res.ok) throw new Error(`HTTP ${res.status} ${await res.text()}`);
     } catch (err) {
-      if (this.controller === controller && this.streamError) throw this.streamError;
+      controller.signal.throwIfAborted();
       throw failure("post", err.message, payload.method);
     }
   }
@@ -580,9 +594,13 @@ async function handleMessage(message) {
         sendResult(message.id, {
           protocolVersion: CLIENT_PROTOCOL_VERSION,
           capabilities: { tools: {} },
-          serverInfo: { name: "affinity-mcp", version: "0.6.1" },
+          serverInfo: { name: "affinity-mcp", version: "0.6.2" },
           instructions:
-            "Use Affinity by Canva through its local MCP server. Read read_sdk_documentation_topic with filename 'preamble' before writing or executing scripts.",
+            "On each new upstream Affinity connection, or after a preamble refusal, read the 'preamble' with read_sdk_documentation_topic and read only the affected SDK topics needed for the current script (including read-only inventory), checking native ranges before constrained calls or struct writes. " +
+            "An upstream SSE reconnect in the same stdio process does not repeat the host initialize handshake. Re-identify the target if its UUID is invalid. " +
+            "For any attempted write with outcome=unknown, restore applicable connection prerequisites and target identity, then compare actual state with the original baseline and intended result. " +
+            "An unknown outcome alone does not establish a reconnect. While the script may still run, one unchanged readback cannot prove work is missing. " +
+            "Check post-state even for empty or truncated output or text containing Error: with isError=false. Complete only work proven missing. Stop on ambiguity and never replay blindly.",
         });
         break;
 

@@ -2,6 +2,8 @@
 
 Use the relevant section when reading collections, editing objects, recovering a session or checking output. **[server]** identifies the local Affinity MCP server, **[host]** the agent's client and **[SDK]** the Affinity JavaScript wrapper. Host limits below belong to the clients observed.
 
+[Results and previews](#tool-results-and-previews) · [Collections and undo](#execution-efficiency) · [Target coordinates](#target-scope-and-coordinates) · [Batch safety](#batch-safety-gate) · [Single-call preview](#single-call-preview) · [Spreads](#documents-and-spreads) · [Recovery](#session-recovery) · [Save](#saving-and-state) · [Close](#async-close) · [Visibility](#visibility-and-export) · [Units](#geometry-units-and-text) · [Open questions](#not-established)
+
 ## Tool results and previews
 
 - **[server]** A render is capped at 1024 px on its longest side. Fine type and small geometry are not resolvable in a render; read values with the SDK instead of measuring a preview.
@@ -13,35 +15,43 @@ Use the relevant section when reading collections, editing objects, recovering a
 <a id="execution-efficiency"></a>
 ## Execution efficiency and undo boundaries
 
-Reuse confirmed topics during an unchanged session. When no decision or sample approval intervenes, combine target inspection, the authorized edit and readback in one script. Guard the UUID before writing and keep the required visual check. Consider a faster route only when the representative task improves through delivery of an equivalent verified preview.
+Reuse confirmed topics while the connection, build and prerequisites match. Combine inspection, an authorized edit and readback when the target is already independently bound and no decision or sample approval intervenes. Otherwise bind the target first in a lightweight read-only script. Keep the required visual check and compare equivalent delivery when evaluating a faster route.
 
 For identical transforms on independent targets, verify membership, common coordinates and protected state before using `Selection.create(doc, nodes)` for one transform. `AddChildNodesCommandBuilder` can group compatible insertions into one intended undo boundary. Match the [inserted identities](#target-scope-and-coordinates). `CompoundCommandBuilder` groups different verified commands. Preserve dependencies and sample gates. Keep ordered writes sequential and unrelated operations separate.
 
-Choose batches for the requested undo behavior. On a representative sample, test undo, redo and another undo against the retained target and protected values and state which fields matched. History entries can coalesce, branch or expire. Script counts and `history.position` differences cannot determine undo counts. Restore only to a verified boundary, never into earlier user work. An opposite translation is unreliable as a general rollback.
+Choose batches for the requested undo behavior. Only on a representative sample, test undo, redo and another undo against the retained target and protected values and state which fields matched. History entries can coalesce, branch or expire. Script counts and `history.position` differences cannot determine undo counts. Restore only to a verified boundary, never into earlier user work. An opposite translation is unreliable as a general rollback.
 
 To read the first item of a Collection, use `.first` or `.at(0)`. Bracket indexing (`[0]`) returned `undefined`. For repeated reads of a stable generator-backed collection, consider `Array.from(collection)` once. Refresh membership after insertion, deletion, reparenting, undo, redo or a context change. Copy mutable values into the baseline and compare nodes by documented identity such as `isSameNode`.
 
 A compact result still needs every required target and protected value compared inside the script. Return failed checks explicitly and retain recovery values outside transient script state.
 
 <a id="target-scope-and-coordinates"></a>
-### Target scope and coordinates
+## Target scope and coordinates
 
-Build an allowlist from the confirmed document UUID, spread, node identity, label, role and parent chain. Record why neighboring objects, logos, embedded content and shared masters are excluded. Snapshot protected parents and neighbors that could change through a shared parent or Story. Recheck membership after insertion or reparenting.
+Build an allowlist from the confirmed document UUID, spread, node identity, label, role and parent chain. Record why neighboring objects, logos, embedded content and shared masters are excluded. Snapshot protected parents and neighbors that could change through a shared parent or Story. Recheck membership after insertion or reparenting. For a non-text move or transform, identifying protected text nodes by identity, parent chain, text content and spread bounds is sufficient; full Story and style-run inspection is needed when editing text or modifying a shared Story.
 
-`Document.addNode()` returns `undefined`. With `AddChildNodesCommandBuilder`, match each actual `command.newNodes` member to its intended identity, parent, type and content or geometry. Returned order need not match definition order. If ambiguous, compare child identities before and after within the intended parent and inspect each candidate. Stop if identity is unresolved. Neither `children.last` nor a guessed index identifies an insertion.
+Preserve unrelated selections, including text ranges and caret direction. Compare the projected and actual visible bounds against protected content. Resolve possible overlap visually before writing. Stop if preservation is uncertain or the move would obscure protected content without explicit authorization.
+
+In the independent inventory, use only the minimal wrappers needed to bind the document and walk the actual spread tree once—returning each node’s stringified ID, parent ID, role/name, runtime type, spread bounds, protected text and parent transform before asserting hierarchy. Do not assume containers match `isGroupNode` alone or that protected siblings live inside the target group. After the inventory confirms the target, read the transform declarations needed for the write script (for example `selections.js`, `geometry.js`, `commands.js` and the `DocumentCommand.createTransform` signature in `ts/commands.d.ts` when using `Document.applyTransform`), checking ranges only for the arguments passed.
+
+In the authorized write script, recheck the independently bound UUID, target identities, parents and protection. For insertion verify the intended parent and position first. After a move or transform compare the actual spread geometry with the intended result and the retained protected values. A shape can move while its matrix stays the same and its containing group's bounds follow it. Use the requested geometry as the postcondition unless the task also specifies a matrix. Apply the batch gate below when editing in bulk.
+
+For a single-node transform, resolve the expected node from the bound baseline and construct the intended selection. Immediately before the transform, take `const members = Array.from(selection.nodes)` and require `members.length === 1 && members[0].isSameNode(expectedNode)`. The count is taken on this array. Refresh membership after a document or selection change. Use `String(node.nodeId)` when returning IDs in JSON.
+
+`Document.addNode()` returns `undefined`. With `AddChildNodesCommandBuilder`, match each actual `command.newNodes` member to its intended identity, parent, type and content. Also check placement and geometry when applicable. Returned order need not match definition order. If ambiguous, compare child identities before and after within the intended parent and inspect each candidate. Stop if identity is unresolved. Neither `children.last` nor a guessed index identifies an insertion.
 
 Establish each bound's native space. Map local geometry through the full parent chain into spread space, including translation, scale and rotation. For reparenting, map into the destination parent using a documented inverse or composition whose order has been verified on a sample. Reject null, singular or non-finite transforms. For a rotated or skewed rectangle, transform all four corners. Never copy local bounds across parents or infer font size from a guessed parent scale.
 
 <a id="batch-safety-gate"></a>
-### Batch safety gate
+## Batch safety gate
 
-1. Retain a recoverable baseline for every target and affected non-target. Include identities, hierarchy, content, attributes, geometry, visibility and the values the user needs preserved.
-2. If the operation itself is unverified and potentially destructive, test it on an authorized disposable document first rather than on the original's first sample. Then edit the smallest representative sample. Compare actual values, output and appearance with the baseline and the agreed result. If visual acceptance depends on the user, show the sample before expanding. Reuse an already accepted equivalent sample and tolerance.
+1. Confirm authorization and guard the independently bound document, spread, targets and protected membership. Retain a recoverable baseline for every target and affected non-target. Include identities, hierarchy, content, attributes, geometry, visibility and the values the user needs preserved. For batch text or layout changes also apply the [representative layout gate](page-geometry.md#representative-layout-gate).
+2. If the operation itself is unverified and potentially destructive, obtain separate authorization for the experiment and test on a disposable document before touching even the first sample on the original. Then edit the smallest representative sample. Compare actual values, output and appearance with the baseline and the agreed result. If visual acceptance depends on the user, show the sample before expanding. Reuse an already accepted equivalent sample and tolerance.
 3. Stop expansion on a failed check, rejection, missing visibility or a protected change. Resolve the cause on the sample. After acceptance, work in bounded batches, verify each target and inspect representative renders.
 4. Restore only across a known history boundary or via a verified restoration route. Read back the recovered values. When the boundary is uncertain, preserve the evidence and stop before earlier user work.
 
 <a id="single-call-preview"></a>
-### Single-call preview for a covered small spread
+## Single-call preview for a covered small spread
 
 On **3.3.1.4940 MacOS, 2026-10-19**, an 800 × 600, 96 DPI rectangle sample delivered a complete native PNG from the edit script in the Codex/functions host.
 
@@ -70,41 +80,32 @@ The poster's complete-selection route also required the unique owned path, compl
 <a id="session-recovery"></a>
 ## Session recovery before further writes
 
-Connection availability, preamble state, document identity and current-spread prerequisites are separate checks. Pick the trigger that actually applies:
+Apply every matching trigger. Connection availability, preamble state, identity and an uncertain write can require separate actions in the same recovery.
 
 | Trigger | Next action |
 | --- | --- |
-| First scripted connection | Read the preamble, discover and read the relevant topics and required native ranges, enumerate documents, and establish the intended document and spread; if the target does not exist yet, establish the authorized creation intent instead. Keep this material for as long as the connection is unchanged. |
-| Explicit preamble-not-read refusal | Stop writing. Read the preamble and the necessary topics and ranges on this connection, then recheck the intended document and the operation's preconditions before you continue. Do not mistake the refusal for a successful edit. |
-| Invalid document UUID | Stop using that UUID and the handles cached for it. Enumerate the documents again, match the intended one by title or path and by known content or scope, then use its newly confirmed UUID. A failure of identity alone does not prove that the transport reconnected, and it does not require rediscovering every SDK topic. |
-| Timeout/disconnect, application restart or confirmed connection change | Reconnect if needed. After a connection change, read the preamble and the affected topics and ranges again. Enumerate the documents again and discard stale handles. Read back the target state left by the previous operation before you choose any further write. A timeout on an unchanged connection still calls for inspecting the post-state; it does not automatically require full discovery. |
+| New upstream connection | Read the preamble, then only the SDK topics needed for the first script (minimal wrappers for inventory; write declarations and applicable native ranges before writing). Read known filenames directly. Enumerate documents to bind the intended document and spread, or establish the authorized creation intent. |
+| Explicit preamble-not-read refusal | Stop writing. Read the preamble and the topics needed for the current step (plus applicable native ranges before writing) on this connection, then recheck the intended document and the operation's preconditions before you continue. Do not mistake the refusal for a successful edit. |
+| Invalid document UUID | Discard the stale session UUID and handles. Independently enumerate documents. Match the recorded persistent UUID when available and verify the spread, parent roles, target and protected content against the baseline or expected result. Saving may change the title or path, and reopening may assign new spread and node IDs. Bind the new session UUID and handles only after a unique match. Stop on conflicting identity or ambiguous scope. Identity failure alone does not require connection discovery. |
+| Timeout/disconnect, application restart or confirmed connection change | Reconnect if needed. After a connection change, read the preamble and the affected topics (plus applicable native ranges before writing) again. Enumerate the documents again and discard stale handles. Read back the target state left by the previous operation before you choose any further write. A timeout on an unchanged connection still calls for inspecting the post-state; it does not automatically require full discovery. |
 | A new disposable document becomes current | Treat it as a different document, not as proof that the original was reopened or that the MCP connection changed. Keep its identity separate, and re-establish the intended current document before you resume the original task. |
 | Normal continuous calls | Reuse the documentation and identity you have confirmed, and keep the in-script UUID guard and the operation-specific spread checks. Do not repeat full enumeration or discovery without a trigger. |
+| Attempted write with `outcome=unknown`, empty/truncated output or `Error:` text despite `isError=false` | Restore any applicable connection prerequisites and target identity first. Compare actual state with the original baseline and intended result. An unknown outcome alone does not establish a reconnect. |
 
-Before **every script that modifies an existing document**, bind the confirmed document and reject a mismatch before any write. Replace the placeholder with the UUID established for this task:
-
-```js
-const { Document } = require('/document.js');
-const expectedSessionUuid = '<confirmed target UUID>';
-const doc = Document.current;
-if (!doc || doc.sessionUuid !== expectedSessionUuid) {
-  throw new Error('TARGET_DOCUMENT_MISMATCH');
-}
-// Only now resolve target nodes and perform the authorized operation.
-```
+Start every script modifying an existing document with the [independently bound UUID guard](../SKILL.md#document-uuid-guard). Recheck the applicable spread, authorized scope and protected state before writing.
 
 For **authorized new-document creation**, no target UUID exists before `Document.createFromOptions()`. First record the requested creation options and the current open-document inventory, without modifying existing documents. After creation, identify the added document from a documented creation result or from a scoped before/after difference in the inventory, then confirm its actual UUID before you populate or otherwise edit it. Stop if the added identity is ambiguous; do not use an assumed current document or a matching title alone. Apply the UUID guard to later writes to that new document. This exception authorizes only the creation that was requested, not edits to another open document.
 
-If the script creates or activates a different document, crosses an asynchronous boundary or changes context in some other way, recheck the intended identity before you write again. Confirm each command's spread prerequisite from the notes above. Switch only when it is needed, and never reset a spread that is already current. Render with the same confirmed UUID and the intended spread index. A failed render with an old UUID does not prove that the content is empty.
+If the script creates or activates a different document, crosses an asynchronous boundary or changes context in some other way, recheck the intended identity before you write again. Confirm each command's spread prerequisite from the notes above. Switch only when it is needed, and never reset a spread that is already current. Render the spread with the same confirmed UUID and zero-based spread index. For a selection render, confirm the members and pass only the UUID. A failed render with an old UUID does not prove that the content is empty.
 
-When an operation you submitted is uncertain, compare the actual text and runs, geometry, hierarchy, visibility and object counts with the baseline you retained and with the post-state you intended; `isDirty` alone cannot establish that it finished. Resume only the work that is proven missing, not the entire script. If the result or the intended document stays ambiguous, stop the affected writes and ask for the specific activation or decision you need. Do not silently target `Document.current`, close or reopen a user document, or restart the application to force recovery. The proxy reconnects the transport and never replays a call automatically; it does not restore SDK preconditions and does not roll back edits for the agent.
+Compare the affected text and runs, geometry, hierarchy, visibility or counts. A dirty flag cannot establish completion. While the script may still run, one unchanged readback cannot prove the edit is missing. Complete only work proven missing. Stop affected writes if the identity or result stays ambiguous. Never replay blindly or close, reopen or restart to force recovery. The proxy reconnects transport without replaying calls or rolling back edits. Restore SDK prerequisites and check actual edits before continuing.
 
 ## Saving and state
 
 - **[SDK]** `Document.save()` and `Document.saveAs(path)` return `undefined`, so there is no success value. Verify the intended path, a real readable file and its content, and both the `isDirty` and `needsSaving` flags; the flags alone are not enough. The [owned saveAs/reopen sample](sdk-verified.md#verified-file-and-export-workflow) preserved its nodes, geometry and render, but it does not establish other save routes or give permission to close or reopen user documents.
 - **[SDK]** An untitled document can have `isDirty === false` while `needsSaving === true`, so a clean flag alone does not prove that the document was saved.
 - **[SDK]** `isDirty` does not mean “the content matches the saved file”: if you undo the whole history of an unsaved document, it stays true. Do not use it to prove the content state.
-- **[SDK]** The **2026-10-22** [extended file workflow](sdk-verified.md#extended-file-and-layout-workflow) separately checked async saveAs and save, overwriting an owned file, and a three-frame save and reopen. Async saveAsPackage kept the live document path and the existing dirty flags, so a created package does not confirm that the active file is saved. Its linked-image offline-fidelity counterexample means you should check the originals and the rendered pixels after relocation, instead of trusting a cache preview or resource metadata.
+- **[SDK]** The **2026-10-22, 3.3.1.4940 MacOS** [extended file workflow](sdk-verified.md#extended-file-and-layout-workflow) separately checked async saveAs and save, overwriting an owned file, and a three-frame save and reopen. Async saveAsPackage kept the live document path and the existing dirty flags, so a created package does not confirm that the active file is saved. Its linked-image offline-fidelity counterexample means you should check the originals and the rendered pixels after relocation, instead of trusting a cache preview or resource metadata.
 
 <a id="async-close"></a>
 ### Async close discards unsaved content
@@ -118,6 +119,8 @@ The tested Promise script returned an async IIFE (`return (async () => { await d
 
 ## Visibility and export
 
+Before hiding or restoring nodes, apply the [UUID guard](../SKILL.md#document-uuid-guard) and verify the authorized spread, node identities, protected neighbors and current visibility. Recheck identity after switching spreads. For multiple nodes, apply the [batch sample gate](#batch-safety-gate).
+
 - **[SDK]** On **3.3.1.4940 MacOS, 2026-10-21**, five synchronous formats and `doc.promises.export` for PNG on CurrentSpread produced files that were checked independently. `FileSystemPromises.copyFile` still returned `NO_ENVIRONMENT`; that failure is not a blanket limit on asynchronous methods. Use [the exact preset and scope, completion, record and content checks](sdk-verified.md#verified-file-and-export-workflow). Export preset names are localized. Sync and async PNG can decode to identical pixels but carry different metadata bytes, so a whole-file hash is not a visual oracle.
 - **[SDK]** In the tested render route, PixelBuffer has a native `.buffer` ArrayBuffer. Read its bytes with `new Uint8Array(pixelBuffer.buffer)` instead of assuming it has the SDK Buffer `.array` property. Compare enum `.value` with enum `.value`, or with another documented common representation; a strict comparison between a numeric value and an enum object fails before the guard you intended can pass.
 
@@ -128,7 +131,7 @@ The tested Promise script returned an async IIFE (`return (async () => { await d
 Measure in a named coordinate space. Apply the [parent-chain transform checks](#target-scope-and-coordinates) before comparing bounds from different objects.
 
 - **[SDK]** Glyph heights are document pixels at the document's DPI: a value of 100 renders an em of about 100 px whatever the document DPI, and the default frame-text style is 12 pt expressed in the same document-pixel terms. Treat the related size attributes in the same family the same way, but check each one before converting; only the glyph-height convention is established. Multiply by `72 / document.dpi` when you need a point size, and do not divide a stored value by the DPI to “correct” it. The dpi/view DPI caveat in [Page geometry](page-geometry.md) still applies to guide and converter calls.
-- **[SDK]** `getPageBoundingBox` accepts an integer index from 0 to 8, an enum member, a `{value: n}` wrapper or the enum key. All four forms returned the same box, so pass the plain integer unless a case specifically needs a wrapper.
+- **[SDK]** In the [multi-page Layout sample](page-geometry.md#verify-one-page-in-a-multi-page-layout-spread) on Affinity 3.3.3.5004 MacOS on 2026-12-07, the spread’s `getPageBoundingBox(type)` selected a box type and exposed no page selector. Check the live signature and establish page ownership separately. An earlier observation (date and build unrecorded) reported the same box when passed an integer from 0 to 8, an enum member, a `{value: n}` wrapper or the enum key. Use a plain integer only when the live SDK accepts it.
 
 ## Not established
 

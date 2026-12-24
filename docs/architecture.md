@@ -1,6 +1,6 @@
 # Affinity MCP 架构说明
 
-本页以仓库中的[代理源码](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)和插件清单为依据；当前插件标识 `0.6.3`。工作区改动不等于已发布新版本；SDK 操作在不同构建上的差异见 [SDK 索引](sdk/README.md)。
+本页以仓库中的[代理源码](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)和插件清单为依据；当前插件标识 `0.7.0-dev.1`。工作区改动不等于已发布新版本；SDK 操作在不同构建上的差异见 [SDK 索引](sdk/README.md)。
 
 ## 目标和边界
 
@@ -75,7 +75,7 @@ flowchart LR
 ## 连接和一次请求
 
 1. 客户端按插件清单启动 `node skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs`。Codex 以插件目录为 `cwd`；Claude Code / ZCode 共用配置通过 `${CLAUDE_PLUGIN_ROOT}` 定位脚本；Antigravity 通过 [`mcp_config.json`](../mcp_config.json) 中的 `${PLUGIN_ROOT}` 定位脚本并省略 `cwd`（Antigravity 在 `args`、`cwd` 和自定义 `env` 值中展开 `${PLUGIN_ROOT}`，不在 `command` 中展开）。参见 [Codex 清单](../.codex-plugin/plugin.json)、[共用配置](../.mcp.json)和 [Antigravity 配置](../mcp_config.json)。
-2. `initialize` 和 `ping` 由代理在本地直接回答，只有 `tools/list` 或 `tools/call` 才会触发与 Affinity 的惰性连接；所以 initialize/ping 成功不能证明应用已在线。
+2. `initialize` 和 `ping` 由代理在本地直接回答。默认模式下，上游尚未就绪时，普通 `tools/list` 也在本地返回，首次有效 `tools/call` 才触发建连。显式在线发现和分页可以提前建连。并发请求共用同一代理进程的握手，各进程独立持有连接。
 3. 代理将 `AFFINITY_MCP_BASE_URL` 的路径视为目录，在其下向 `sse` 发起 GET。例如，基址路径 `/prefix` 与 `/prefix/` 都请求 `/prefix/sse`。收到 `endpoint` 事件后，代理将 `message` 解析为该目录下的 `/prefix/message`，而 `/message` 从站点根目录解析。只有查询串或片段的端点沿用配置中的原路径，例如基址路径为 `/prefix` 时，`?session=one` 指向 `/prefix?session=one`。空白地址和跨源地址在 endpoint 阶段被拒绝。代理只向已确认的非空同源地址发送 `initialize`，检查必需结果字段和选定的上游协议，校验通过才发送 `notifications/initialized`。
 4. 每次向上游发请求，代理都分配新的内部 ID，记在内存的 `pending` Map；请求经 HTTP POST 发出，结果从 SSE 返回。代理先区分上游的请求、通知和响应；只有有效响应能按内部 ID 完成对应 Promise，再用客户端原来的请求 ID 返回结果。上游请求用另一套 ID 关联，不会消费同 ID 的 `pending` 记录。
 5. `tools/call` 的工具名、参数和结果都原样转发，结果中可能包含文本、图像和 `isError`。代理不会把脚本输出解读成业务成功，也没有串行执行队列，客户端并发请求会重叠等待。以上五步的实现见[代理实现](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)。
@@ -87,6 +87,8 @@ sequenceDiagram
     participant A as Affinity MCP
     C->>P: initialize
     P-->>C: 本地插件信息
+    C->>P: tools/list（默认模式，未连接，无 cursor）
+    P-->>C: 随包目录
     C->>P: tools/call
     opt 尚未连接
         P->>A: GET /sse
@@ -113,10 +115,10 @@ SSE 流按 LF、CRLF 或裸 CR 分行：遇 CR 立即结束当前行，紧随的
 | 请求或事件 | 当前行为 | 实现依据 |
 | --- | --- | --- |
 | `initialize` | 客户端侧支持 `2025-11-25`。客户端请求其他字符串时，代理返回自己支持的版本，由客户端决定是否继续；protocolVersion 缺失或不是字符串时返回 `-32602`。这一步只在本地完成协商，不会连接 Affinity。 | 代理实现的 CLIENT_PROTOCOL_VERSION 与 initialize 分支；[MCP 版本协商](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle#version-negotiation) |
-| `tools/list` | 提供 cursor 时它必须是字符串，可以为空串；在线发现成功时，代理从每页各工具的对象型 `_meta` 中移除 `timeoutMs`，保留其余工具字段、其他元数据和 `nextCursor`。未提供 cursor 时，发现失败返回 11 个静态备用工具；提供 cursor 时失败直接报错。 | 代理实现 |
-| `tools/call` | name 必须是字符串；arguments 若提供必须是对象，省略时按空对象处理。校验通过后才确保连接；已有同 ID 的调用在等待连接时，后一个调用返回 `-32600`。已经提交的调用不会自动重放。 | 代理实现 |
+| `tools/list` | 省略 cursor、尚未连接且使用默认模式时返回随包的 11 个工具。其他情况走在线发现。cursor 必须是字符串，允许空串。若请求 ID 已被等待建连的请求或进行中的在线 `tools/list` 占用，返回 `-32600`。在线每页移除各工具对象型 `_meta` 中的 `timeoutMs`，按下文规则补充只读标记，保留其余字段和 `nextCursor`。在线首页失败时记录降级诊断并返回随包目录，提供 cursor 后失败直接报错。 | 代理实现 |
+| `tools/call` | name 必须是字符串；arguments 若提供必须是对象，省略时按空对象处理。校验通过后才确保连接；若请求 ID 已被等待建连的请求或进行中的在线 `tools/list` 占用，返回 `-32600`。已经提交的调用不会自动重放。 | 代理实现 |
 | `resources/list`、`prompts/list` | 都返回空列表；SDK 文档需经由工具读取。 | 代理实现 |
-| `notifications/cancelled` | 合法通知按原客户端 ID 匹配，只取消仍在本地等待连接且尚未尝试 POST 的 `tools/call`；该调用不会提交，通知和该调用都不回包。其他并发调用和共享握手继续；已尝试提交的调用保持原行为，取消不保证回滚。 | 代理实现 |
+| `notifications/cancelled` | 合法通知按原客户端 ID 取消等待建连的请求或尚未返回的在线列表。取消后不回包，也不降级。最后一个等待者取消时中止该次握手。已经发出的列表请求自行结束，不关闭共享连接。已尝试提交的工具调用仍会报告结果，取消不保证回滚。 | 代理实现 |
 | 其他通知 | 客户端通知只要具有合法的 JSON-RPC 外壳且没有 id，就被忽略：不产生响应，也不触发连接；上游的 `notifications/initialized` 由代理自行发送。 | 代理实现 |
 | 上游请求/通知 | 有有效端点时，代理回复上游 `ping`，对未知请求返回 `-32601`，对无效 params 返回 `-32602`。收到需要回复的请求时若尚无端点，连接以 endpoint 阶段失败。合法通知忽略。回复通过 POST 发出，不阻塞 SSE 上的业务响应，也不创建 pending。 | 代理实现；[MCP 双向 ping](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/ping) |
 | 上游消息校验 | 收到无效 JSON-RPC 外壳，或命中 pending 的响应本身无效时，按 SSE 协议故障处理，拒绝当前连接上的全部 pending。响应必须恰好含一个对象 result 或一个合法 error，不能在没有结果时以成功结束。 | 代理实现；[MCP 消息规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/index) |
@@ -127,7 +129,11 @@ SSE 流按 LF、CRLF 或裸 CR 分行：遇 CR 立即结束当前行，紧随的
 | 未知方法或坏输入 | 未知方法返回 `-32601`，坏 JSON 返回 `-32700`，无效 JSON-RPC 或请求 ID 返回 `-32600`。ID 只接受字符串或整数；显式 null 不按通知处理，非法 ID 不回显。请求的 params 若提供，必须是非 null、非数组的对象；params 或方法参数类型错误时，用原 ID 返回 `-32602`，且不连接上游。 | 代理实现；[MCP 消息规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/index) |
 | 传输/上游异常 | 统一包装为 `-32603`。错误消息和 error.data 区分 connect、endpoint、post、response、sse、upstream 阶段，保留 cause/outcome；已知方法时带 method。本地输入和未知方法错误不保证带 data。只有 connect 失败才建议检查应用和 MCP 设置。 | 代理实现的 failure 与 handleMessage |
 
-备用列表只用于帮助发现工具；真正的能力目录以在线的 `tools/list` 和 SDK topics 为准。`initialize`、`ping` 和备用列表都不能证明连接健康。`tools/list` 路由见上表。
+代理读取 `AFFINITY_MCP_DISCOVERY`，只接受默认值 `local` 和 `online`，其他值会导致启动失败。自定义端口和协议不改变发现模式。未连接时，`local` 首页不发起或等待握手，也不在后台刷新。需要在启动时发现新工具的客户端可选 `online`。两种模式都允许在线分页和已连接时重新查询。
+
+随包目录只用于发现工具。实际能力以在线 `tools/list` 和 SDK topics 为准。`initialize`、`ping` 和本地目录都不能证明连接健康，正常本地发现不会输出降级诊断。切换到 `online` 后，首页在线发现失败仍可使用随包目录。
+
+随包目录只为 `list_sdk_documentation`、`read_sdk_documentation_topic`、`render_selection` 和 `render_spread` 声明 `annotations.readOnlyHint: true`。在线目录各页按同一名单补齐缺失的标记。上游已设置 `readOnlyHint`、明确声明 `destructiveHint: true`、提供非对象型 `annotations` 或提供非布尔型提示时，代理保留原声明。代理不会给 `execute_script` 添加只读标记。客户端根据自身策略决定是否审批，预览仍会返回文档图像。
 
 客户端支持版本与 `AFFINITY_MCP_PROTOCOL_VERSION` 是两个设置：后者决定代理发给 Affinity、并愿接受的上游初始化版本，客户端请求覆盖不了；两段协商可用不同版本。上游选其他版本不算服务器违规，只是代理没有接受该版本的兼容依据，会明确失败。空 capabilities 和扩展字段仍允许，serverInfo 不限厂商或版本格式。这里只校验必需字段，声明版本不等于认证全部可选 MCP 能力。[MCP 版本协商](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle#version-negotiation)。
 
@@ -135,12 +141,20 @@ SSE 流按 LF、CRLF 或裸 CR 分行：遇 CR 立即结束当前行，紧随的
 
 | 等待阶段 | 配置或实现值 | 范围 |
 | --- | --- | --- |
-| 首次 GET `/sse` 返回 | 30,000 ms | Fetch 响应返回后清除此计时器；不是整个 SSE 流寿命 |
-| 等待 endpoint | 5,000 ms | 收到有效 GET 响应体后独立计时。首个可解析的非空同源端点唤醒共享握手，随后继续读取 SSE。后续同源端点用于接下来的 POST。成功、流错、中止或超时均释放本次等待的计时器和监听器。 |
-| 上游响应 pending | AFFINITY_MCP_REQUEST_TIMEOUT_MS，默认 30,000 ms | 从注册 pending 开始；POST 未结束时归因 post 阶段，否则为 response 阶段 |
-| 单个 POST | 同一环境配置 | 与连接 AbortSignal 合并，也用于 initialize 请求及 initialized 通知 |
+| 需要建连的请求 | 默认共 29,000 ms | 每个请求从开始等待连接计时。建连消耗从该请求的总时限扣除，剩余时间用于工具调用或在线发现。 |
+| 共享握手 | 默认共 10,000 ms | GET `/sse`、等待 endpoint、上游 `initialize` 和 `notifications/initialized` 共用截止时间。后来加入的请求不会延长握手。 |
+| 等待 endpoint | 最多 5,000 ms | 还受剩余握手时间限制。首个可解析的非空同源端点唤醒共享握手，后续同源端点用于接下来的 POST。成功、流错、中止或超时均释放计时器和监听器。 |
+| 仅用于工具发现的连接空闲 | 30,000 ms | 每页发现结束后，连接空闲才开始计时。到期只关闭上游 SSE，保留 stdio 进程。与建连、请求超时分别计时。 |
+| 复用连接的请求 | 默认 30,000 ms | 从注册 pending 开始。超时时 POST 未结束归因 post 阶段，否则归因 response 阶段。 |
+| 单个 POST | 对应请求的剩余时限 | 与连接 AbortSignal 合并，握手期间的初始化请求和通知使用握手剩余时间。 |
 
-代理从进程环境读取 `AFFINITY_MCP_REQUEST_TIMEOUT_MS`，接受 100～300,000 之间的整数毫秒数，默认 30,000。空值、非整数和越界值会使代理在启动时报错退出，stderr 省略配置值。修改环境变量后需重启代理。初始 SSE 建连和等待 endpoint 各自计时。估算宿主需要等待多久时，要考虑多个阶段可能串接或重叠。见[代理实现](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)。
+代理从进程环境读取 `AFFINITY_MCP_REQUEST_TIMEOUT_MS`，接受 100 至 300,000 之间的整数毫秒数，默认 30,000。空值、非整数和越界值会使代理在启动时报错退出，stderr 省略配置值。修改环境变量后需重启代理。
+
+设配置值为 T 毫秒。需要建连时，[代理](../skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs)从 T 中预留 10%（向下取整，最多 1,000 毫秒）用于回传结果。握手最多使用 T 的 60%（向下取整，最多 10,000 毫秒）。已经在线的调用仍可使用完整的 T。代理不知道客户端实际还剩多少时间，增大 T 不会延长宿主时限。
+
+每条新连接单独判断是否只用于发现。`tools/list` 的下一页会暂停回收，即使上一页返回了 `nextCursor`，客户端放弃翻页也不会让连接一直保留。若翻页间隔超过空闲时限，代理会按需重连并原样转发 cursor。上游若拒绝该 cursor，仍按分页错误返回。首页降级或分页失败后，仍在线的空闲发现连接也会回收。
+
+有效的 `tools/call` 从等待连接时起就暂停回收。提交前取消的调用不会让连接永久保留。一旦尝试提交，整条连接都不再参与发现回收，即使调用失败或之后再次列出工具。握手、并发请求和未结束的 POST（包括上游请求的回复）都受保护。断线或退出时清除计时器，旧连接迟到的回调不能关闭新连接。重连沿用下文的 preamble 要求，代理不会自动查阅 SDK 或重放工具调用。
 
 宿主按各自的配置决定等待时间。
 
@@ -149,7 +163,7 @@ SSE 流按 LF、CRLF 或裸 CR 分行：遇 CR 立即结束当前行，紧随的
 | ZCode v4.0.0 | 共用配置的服务器级 `timeoutMs: 30000` 让建连和首次 `tools/list` 各有 30 秒等待时间，工具调用也使用该值。ZCode 原本允许有效的工具级 `_meta.timeoutMs` 覆盖服务器级时限；代理会从在线目录各页的工具元数据中移除该字段，11 个备用工具也不提供该字段。见[共用配置](../.mcp.json)、[插件解析](https://github.com/zai-org/zcode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/apps/zcode-cli/packages/adapters/src/plugins/mcp.ts#L215-L225)、[连接与发现](https://github.com/zai-org/zcode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/apps/zcode-cli/packages/adapters/src/mcp/index.ts#L1924-L1946)和[工具描述](https://github.com/zai-org/zcode/blob/a4b4445141eb7d3b3e99eada9292775383bfc44e/apps/zcode-cli/packages/adapters/src/mcp/descriptor.ts#L30-L34)。 |
 | Claude Code 2.1.281 | 共用配置的服务器级 `timeout: 30000` 将工具调用时限设为 30 秒，优先于宿主环境变量 `MCP_TOOL_TIMEOUT`。服务器启动等待由 `MCP_TIMEOUT` 单独控制。见 [Anthropic 的工具调用时限](https://code.claude.com/docs/en/mcp#time-limits-on-mcp-tool-calls)。 |
 | Codex | [内联清单](../.codex-plugin/plugin.json)的 `tool_timeout_sec: 30` 将工具调用时限设为 30 秒；服务器启动等待另计。见 [Codex MCP 配置](https://developers.openai.com/codex/mcp/#other-configuration-options)。 |
-| Google Antigravity | [`mcp_config.json`](../mcp_config.json) 的 `timeoutSeconds: 30` 同时覆盖两段限制：将“连接服务器并首次列出工具”的合计上限与每次工具调用上限都设为 30 秒（取代默认 300 秒建连发现与 180 秒单次调用）。该配置只控制宿主等待上限，不修改代理自身的 `GET /sse`（30,000 ms）、收到响应体后独立的 endpoint 事件等待（5,000 ms）与 `AFFINITY_MCP_REQUEST_TIMEOUT_MS`（默认 30,000 ms）计时器。见 [Antigravity MCP 超时说明](https://antigravity.google/docs/mcp#mcp-server-timeouts)。 |
+| Google Antigravity | [`mcp_config.json`](../mcp_config.json) 的 `timeoutSeconds: 30` 将连接服务器并首次列出工具的合计上限与每次工具调用上限都设为 30 秒（取代默认 300 秒建连发现与 180 秒单次调用）。该配置只控制宿主等待上限，不修改代理的握手和请求时限。见 [Antigravity MCP 超时说明](https://antigravity.google/docs/mcp#mcp-server-timeouts)。 |
 
 这些宿主时限不改变代理的 pending、POST 计时器及其环境变量覆盖；宿主计时器与代理内部计时器各自独立计时。连接检查器有独立的总时限和单次 RPC 时限，不由上述宿主字段设置。宿主等待超时也不表示应用中的操作已取消或回滚。
 
@@ -195,6 +209,10 @@ SSE 流按 LF、CRLF 或裸 CR 分行：遇 CR 立即结束当前行，紧随的
 
 当前的测试命令是 `node scripts/affinity-mcp-proxy.test.mjs`。测试用本地模拟服务和真实子进程，覆盖两种帧格式、UTF-8 字节级拆分、同次输入多条消息、坏 JSON 恢复、通知不回包、分页、文本与图像透传、HTTP 503、配置默认值/边界/非法值、连接与 endpoint 等待、初始化与通知等待、POST 与 SSE 延迟竞态、迟到响应不重复、异常 SSE、断开不重放与重连、EOF、两段握手的版本与清单一致性，以及含空格、中文和字面美元符号的安装路径。安装目录身份按解析符号链接后的真实路径比较。关闭后检查完整响应集合和残留缓冲，避免漏掉迟到或额外回包。
 
+发现回归在代理子进程中推进模拟时钟，通过模拟服务核对本地首页零建连、共享握手的最后一个等待者取消、同 ID 新请求、建连和首调的总时限、在线分页、SSE 先于 POST 完成、发现回收及业务连接复用。
+
+连接检查器仅对自己启动的代理强制设置 `AFFINITY_MCP_DISCOVERY=online`。它在初始化时用 `_meta["affinity-mcp/compareCatalog"]` 请求代理返回发现模式与随包目录。若代理报告本地模式，检查失败。检查器汇总在线分页，按工具名比较描述和输入结构，忽略工具顺序和其他元数据。目录差异或重名使 `catalogMatchesStatic` 为 `false`，不单独判失败。旧代理未提供目录时为 `null`。检查仍要求实际读取 preamble 并拒绝降级。
+
 上游边界的回归还覆盖同 ID 的 ping 与未知请求、通知保持静默、回复 POST 延迟或失败、旧连接回复结束后的重连，以及结果缺失或冲突、非法 error 形状。扩展错误字段会继续作为上游错误诊断透传。回复内容要等模拟服务完整读取并记录 HTTP body 之后再核对；业务 SSE 返回不能代替这个完成事件。在普通换行入口的测试里，还会扣住回复 body，确认业务 stdout 先到，再放行并核对恰好一条回复；最小超时用例只复用完成事件，不增加这道门闩。
 
 回复 POST 的两种终态顺序分别受控。第一种：完整 body 已到但 HTTP 响应未放行时，业务 SSE 必须先完成；随后放行 503，并等代理关闭所属 SSE 才发下一个请求。第二种：不发业务成功 SSE，让回复的 HTTP 503 先终止请求，再核对原因和后续重连。旧连接迟到处理仍保留，但定时器不能证明跨连接处理顺序精确。等子进程关闭、服务停止收新请求、已接收 HTTP handler 排空后，测试按连接和 ID 排序，结构化比较上游回复完整集合；不限 JSON 字段顺序，但拒绝漏答、重复答、通知误答和未知 ID。失败清理同样释放门闩并等子进程退出。
@@ -223,6 +241,6 @@ SSE 回归覆盖 LF、裸 CR、跨读取边界的 CRLF、混合行结束符、�
 
 读取 preamble 成功时，检查器逐块检查响应。每个内容块都必须是 JSON 对象，`type` 必须是至少包含一个非空白字符的字符串。即使其他块已含完整 preamble，混入空值、数字、数组或缺少类型的对象也会使检查以非零状态退出，并显示固定提示 `Invalid preamble content block`。文本块还必须提供字符串 `text`，否则提示 `Invalid preamble text content`。图像块必须同时包含字符串 `data` 和 `mimeType`，字段缺失或类型错误时返回固定诊断 `Invalid preamble image content`。连接检查只核对图像字段类型，未解码图像或检查 MIME 类型的取值。合法文本按顺序拼接，可以和合法图像混排。三套启动配置的回归覆盖了这些输入，也核对了错误输出不会包含原始内容。非法数组文本样本另通过临时测试副本的 PID 和退出记录确认代理在 EOF 后正常退出。[测试](../scripts/affinity-mcp-proxy.test.mjs)、[MCP TextContent 与 ImageContent 定义](https://modelcontextprotocol.io/specification/2025-11-25/schema)。
 
-这些测试和夹具不能证明真实的 Affinity SDK 功能，也不等于真实市场安装或宿主加载验收；它们没有穷尽备用列表、30 秒 SSE 建连可能遇到的所有网络故障、权限配置或全部协议坏输入。SDK 证据由[构建记录](sdk/README.md)承担，新场景见[验证指南](sdk/verification.md)；不要把模拟服务通过写成“已适配全部功能”。
+这些测试和夹具不覆盖真实市场安装、宿主加载、全部网络故障、权限配置或协议坏输入。真实 SDK 功能的证据见[构建记录](sdk/README.md)，新场景见[验证指南](sdk/verification.md)。
 
 以后如果改动连接策略、工具转发语义或部署边界，要同时更新本页和对应测试。确实做出新的长期架构选择时，再新增 ADR，记录当时的原因、选项和后果。

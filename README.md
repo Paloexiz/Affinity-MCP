@@ -161,7 +161,8 @@ See the [SDK reference](skills/affinity-mcp/references/sdk-verified.md) for full
 | Duplicate tools | Disable any other plugin or MCP entry that also provides Affinity tools. |
 | Updates not applied | Refresh the marketplace in your client, update the plugin, and restart your session to clear cached tools and Skill files. |
 | Permission denied | Make sure **Access files on your Desktop** is enabled in Affinity Settings and the target file is inside your Desktop directory. |
-| Request timeouts | Bundled host configs set a 30-second tool limit. To adjust the proxy's upstream request/POST timeout, set `AFFINITY_MCP_REQUEST_TIMEOUT_MS` (integer `100`–`300000` ms, default `30000`) in the proxy environment and restart the proxy; host timeouts are configured separately. |
+| Tool discovery | With the default `AFFINITY_MCP_DISCOVERY=local`, the proxy lists bundled tools until the first call connects to Affinity. Custom ports and protocols use the same default. To fetch the latest catalog at startup, set `AFFINITY_MCP_DISCOVERY=online` in the proxy environment and restart the proxy. Connected sessions and pagination always use online discovery. |
+| Request timeouts | Bundled hosts allow 30 seconds per tool call. By default, the proxy allows 29 seconds for a request that needs a new connection, including up to 10 seconds to connect. Calls on an existing connection retain 30 seconds. To change the proxy timeout, set `AFFINITY_MCP_REQUEST_TIMEOUT_MS` to an integer between 100 and 300000 ms and restart the proxy. The default is 30000. Configure host limits separately. |
 
 <details>
 <summary>Updating the plugin</summary>
@@ -203,6 +204,8 @@ node skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs --plugin-root "<absolute
 Replace `<absolute-plugin-root>` with the absolute installation path; use `--config shared` for Claude Code / ZCode, or `--config antigravity` for Google Antigravity.
 
 The script checks the selected manifest, launch config, and proxy version, runs online tool discovery, and reads the SDK preamble. It does not run document scripts or change documents, settings, or the script panel. A pass confirms that the selected plugin copy reached its configured MCP endpoint, not that your client UI loaded this copy or that the full package is intact.
+
+Your client can list tools even when Affinity is offline. The check forces online discovery and fails if the proxy falls back to the bundled catalog. If tool names, descriptions, or input schemas differ, the check can still pass with `catalogMatchesStatic` set to `false`. Use `online` to get the latest catalog. Older proxies without comparison data return `null` for this field.
 
 If the proxy returns a JSON-RPC error, the script prints the numeric code along with any recognized failure phase and submission status (for example, `phase=connect, outcome=not_submitted` means the proxy could not connect and never sent the call). If reading the SDK preamble returns a tool error, it names the tool and shows a recognized diagnostic when available. It also reports if discovery used the fallback tool list.
 

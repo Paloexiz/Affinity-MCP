@@ -160,7 +160,8 @@ MCP 接口并不能覆盖 Affinity 桌面端的全部功能。例如我们尚未
 | 工具重复显示 | 禁用其他同样提供 Affinity 工具的插件或 MCP 配置。 |
 | 更新后未生效 | 在客户端刷新插件市场并更新插件，然后重启会话以清除旧的工具和 Skill 缓存。 |
 | 文件操作权限被拒 | 确认 Affinity 设置已开启 **Access files on your Desktop**，且目标文件位于当前用户的桌面目录内。 |
-| 请求超时 | 随包宿主配置默认将单次工具调用限制为 30 秒。如需调整代理自身的上游请求与 POST 超时，可在代理环境中设置 `AFFINITY_MCP_REQUEST_TIMEOUT_MS`（整数 `100`–`300000` 毫秒，默认 `30000`）并重启代理；宿主超时需单独调整。 |
+| 工具发现 | 默认 `AFFINITY_MCP_DISCOVERY=local`。还没连上 Affinity 时，列出工具直接返回随包目录，首次调用才建连。更改端口或协议也沿用此规则。若要在启动时获取应用最新目录，请在代理环境中设置 `AFFINITY_MCP_DISCOVERY=online` 并重启代理。已连接或翻页时始终在线查询。 |
+| 请求超时 | 随包宿主的单次调用上限为 30 秒。代理默认给需要新建连接的请求共 29 秒，其中建连最多 10 秒。复用连接时仍为 30 秒。可设置 `AFFINITY_MCP_REQUEST_TIMEOUT_MS`（整数 100 至 300000 毫秒，默认 30000）并重启代理。宿主时限单独配置。 |
 
 <details>
 <summary>插件更新流程</summary>
@@ -202,6 +203,8 @@ node skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs --plugin-root "<absolute
 把 `<absolute-plugin-root>` 换成实际安装目录的绝对路径；Claude Code / ZCode 用 `--config shared`，Google Antigravity 用 `--config antigravity`。
 
 这个脚本会检查所选清单、启动配置和代理版本，完成在线工具发现并读取 SDK preamble（即 SDK 说明）。它不执行文档脚本，也不会改动文档、设置或脚本库。检查通过表示所选插件副本能连上配置的 MCP 端点，不代表客户端界面加载的就是这一份，也不校验完整安装包文件。
+
+工具出现在客户端列表里时，Affinity 可能还没有运行。检查脚本会强制在线查询，退回备用目录时检查失败。`catalogMatchesStatic` 为 `false` 表示在线工具名称、描述或参数结构与随包目录有差异，连接仍可通过检查。此时可使用 `online` 获取最新目录。旧代理不提供比对信息时该字段为 `null`。
 
 如果代理返回 JSON-RPC 错误，脚本会打印错误码，以及可识别的故障阶段和提交状态（例如 `phase=connect, outcome=not_submitted` 表示未能连上服务、调用未发出）。读取 SDK preamble 返回工具错误时，会指出工具名并显示可识别的诊断提示；如果工具发现退回了备用工具列表，也会一并提示。
 

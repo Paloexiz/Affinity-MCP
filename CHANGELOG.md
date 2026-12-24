@@ -2,6 +2,23 @@
 
 English | [简体中文](CHANGELOG.zh-cn.md)
 
+## Unreleased
+
+### 0.7.0-dev.1
+
+#### Changed
+
+- The bundled Skill separates read-only queries, edits and follow-up adjustments. Its reusable examples cover nested objects and before-and-after comparisons, including a text snapshot for an unlinked frame with a one-position paragraph terminator. The example covers selected style attributes.
+- By default, the proxy now lists bundled tools and connects to Affinity on the first call (previously `tools/list` connected online at startup) to reduce contention when sessions start together. Set `AFFINITY_MCP_DISCOVERY=online` to fetch the live catalog at startup.
+- The connection checker forces online discovery and reports whether the live and bundled catalogs match in `catalogMatchesStatic`.
+- The proxy marks SDK topic listing and reading, selection previews and spread previews as read-only. Clients that honor this hint may require fewer approvals. Script execution is unchanged.
+
+#### Fixed
+
+- Clients that only list tools no longer hold an Affinity connection indefinitely. After about 30 idle seconds the proxy releases that connection and can reconnect on demand in the same stdio session. Connections used for tool calls are exempt.
+- Fixed separate connection and request timers that could outlast the host deadline. By default, any request that needs a new connection budgets up to 10 seconds for connection setup within 29 seconds total.
+- Fixed cancelled handshakes and online tool-list requests continuing to occupy the session or return responses. The proxy now aborts a handshake when the last waiting request is cancelled, suppresses responses and fallbacks for cancelled online `tools/list` requests, and rejects duplicate IDs for active online `tools/list` requests with `-32600` (matching waiting `tools/call` requests).
+
 ## 2026-12-15
 
 ### 0.6.3

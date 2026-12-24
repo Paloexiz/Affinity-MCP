@@ -2,9 +2,18 @@
 
 Use the relevant section when reading collections, editing objects, recovering a session or checking output. **[server]** identifies the local Affinity MCP server, **[host]** the agent's client and **[SDK]** the Affinity JavaScript wrapper. Host limits below belong to the clients observed.
 
-[Results and previews](#tool-results-and-previews) · [Collections and undo](#execution-efficiency) · [Target coordinates](#target-scope-and-coordinates) · [Batch safety](#batch-safety-gate) · [Single-call preview](#single-call-preview) · [Spreads](#documents-and-spreads) · [Recovery](#session-recovery) · [Save](#saving-and-state) · [Close](#async-close) · [Visibility](#visibility-and-export) · [Units](#geometry-units-and-text) · [Open questions](#not-established)
+[SDK lookup](#topic-lookup) · [Results and previews](#tool-results-and-previews) · [Collections and undo](#execution-efficiency) · [Inventory](#read-only-inventory) · [Compare snapshots](#compare-snapshots) · [Target coordinates](#target-scope-and-coordinates) · [Batch safety](#batch-safety-gate) · [Single-call preview](#single-call-preview) · [Spreads](#documents-and-spreads) · [Recovery](#session-recovery) · [Save](#saving-and-state) · [Close](#async-close) · [Visibility](#visibility-and-export) · [Units](#geometry-units-and-text) · [Open questions](#not-established)
+
+<a id="topic-lookup"></a>
+## SDK lookup and connectivity
+
+For known names use the [direct lookup rules](../SKILL.md#when-to-read-another-sdk-topic), e.g. `filename: "document.js"` for `require('/document.js')`. For an unknown name or `File not found`, check the exporting module in the wrapper already read. If the required signature is still missing, use `list_sdk_documentation` once and read the matching topic. Reuse that listing on this connection while valid. Report a listed but unreadable topic as unavailable. Retry `Listing failed` once. Get a complete response after truncation before extracting declarations or inferring absence.
+
+On timeout or preamble refusal follow [session recovery](#session-recovery). Fallback tools cannot establish connectivity. Check proxy stderr, the SSE endpoint and live preamble. The [connection checker](../scripts/affinity-mcp-smoke.mjs) checks the selected manifest, launcher configuration, proxy version, online discovery and preamble only. It cannot establish installation integrity. Enabling local MCP does not grant Desktop, network, AI, library or hint permissions. Check reads, saves, local hints and sharing separately.
 
 ## Tool results and previews
+
+Log compact values with `console.log()`. A failed read cannot establish an empty collection. For `render_spread` pass `document_session_uuid` and zero-based `spread_index`. For `render_selection` verify actual members and pass only `document_session_uuid`. Before exporting check path permission, collisions, localized preset and area. Verify selection length and members for selection export, then returned files and decoded content. Include native Bleed, extent and edge content for bleed deliverables.
 
 - **[server]** A render is capped at 1024 px on its longest side. Fine type and small geometry are not resolvable in a render; read values with the SDK instead of measuring a preview.
 - **[host]** One historical client inlined images only up to about 200 KiB of Base64 and then wrote a local artifact (`inlineLimit=200 KiB`). The 2026-10-20 Codex/functions poster sample forwarded a complete PNG with more than 260,000 Base64 characters. Check how the actual client behaves; do not depend on an artifact path.
@@ -25,6 +34,63 @@ To read the first item of a Collection, use `.first` or `.at(0)`. Bracket indexi
 
 A compact result still needs every required target and protected value compared inside the script. Return failed checks explicitly and retain recovery values outside transient script state.
 
+<a id="read-only-inventory"></a>
+## Read-only inventory
+
+Choose the smallest inventory that answers the question or binds the edit. For document details, read the requested document fields directly. For selection details, inspect the members and any relevant text ranges or caret direction. Neither needs a full tree walk.
+
+The default walk lists the current spread's main hierarchy (`children`, `NodeChildType.Main`). For a complete tree or when a target or protected object can be an enclosure, use `const relations = ['children', 'enclosures'];` to visit the separate `NodeChildType.Enclosure` collection at each level. Keep the relationship with each parent. `node.enclosures` comes from `nodes.js` and was only read back as an empty collection on synthetic **3.3.4.5118 MacOS (2026-12-23)** samples; non-empty enclosures remain untested. Resolve a different requested spread by index without switching the active spread. Limit a targeted search to the relevant branches and ancestors when known.
+
+```js
+const { Document } = require('/document.js');
+const doc = Document.current;
+if (!doc || !doc.currentSpread) throw Error('NO_CURRENT_SPREAD');
+const spread = doc.currentSpread;
+const relations = ['children'];
+const nodes = [];
+function visit(parent) {
+  for (const relation of relations) {
+    for (const n of parent[relation]) {
+      nodes.push({
+        id: String(n.nodeId), parent: String(parent.nodeId), relation,
+        name: n.userDescription, type: Object.prototype.toString.call(n)
+      });
+      visit(n);
+    }
+  }
+}
+visit(spread);
+console.log(JSON.stringify({ session: doc.sessionUuid, persistent: doc.persistentUuid,
+  spread: String(spread.nodeId), nodes }));
+```
+
+Names and type tags are hints only. For edits resolve each target uniquely by identity, required interface and parent chain. Extend the same pass for the affected objects only. Include lock and visibility when relevant, [bounds and transforms](#target-scope-and-coordinates) for moves, or the target Story and range for text edits. Keep the baseline outside the script.
+
+<a id="compare-snapshots"></a>
+## Compare snapshots
+
+For a simple edit compare the affected fields directly. For a translation check the intended spread position, unchanged size, identity, parent chain, selection and protected neighbors. A containing group's bounds may follow its child. Check finite coordinates and any agreed tolerance separately.
+
+**Optional for complex exact comparisons.** Use the same fields for both reads. Pass detached plain records or arrays with defined, finite JSON values. Require the intended fields and identities before comparison. Do not expand the inventory just to use this helper.
+
+```js
+function checkState(expected, actual, path = 'state') {
+  if (expected && typeof expected === 'object') {
+    if (!actual || typeof actual !== 'object' ||
+        Array.isArray(actual) !== Array.isArray(expected) ||
+        Object.keys(actual).length !== Object.keys(expected).length ||
+        (Array.isArray(expected) && actual.length !== expected.length)) throw Error(path);
+    for (const key of Object.keys(expected)) {
+      if (!Object.prototype.hasOwnProperty.call(actual, key)) throw Error(path + '.' + key);
+      checkState(expected[key], actual[key], path + '.' + key);
+    }
+  } else if (expected === undefined || expected !== actual ||
+             (typeof expected === 'number' && !Number.isFinite(expected))) throw Error(path);
+}
+```
+
+For example, when only the text should change in an equal-length edit, use `checkState(baseline, fresh)` before writing and `checkState({ ...baseline, text: intendedText }, after)` on the text snapshot afterwards. A mismatch after dispatch requires [inspection](#session-recovery), never an automatic retry.
+
 <a id="target-scope-and-coordinates"></a>
 ## Target scope and coordinates
 
@@ -32,7 +98,7 @@ Build an allowlist from the confirmed document UUID, spread, node identity, labe
 
 Preserve unrelated selections, including text ranges and caret direction. Compare the projected and actual visible bounds against protected content. Resolve possible overlap visually before writing. Stop if preservation is uncertain or the move would obscure protected content without explicit authorization.
 
-In the independent inventory, use only the minimal wrappers needed to bind the document and walk the actual spread tree once—returning each node’s stringified ID, parent ID, role/name, runtime type, spread bounds, protected text and parent transform before asserting hierarchy. Do not assume containers match `isGroupNode` alone or that protected siblings live inside the target group. After the inventory confirms the target, read the transform declarations needed for the write script (for example `selections.js`, `geometry.js`, `commands.js` and the `DocumentCommand.createTransform` signature in `ts/commands.d.ts` when using `Document.applyTransform`), checking ranges only for the arguments passed.
+For a move, extend the [layer walk](#read-only-inventory) with spread bounds, parent transforms and protected text for the affected scope. Check finite geometry before serialization. Do not assume containers match `isGroupNode` alone or that protected siblings live inside the target group. After binding the target, resolve only the chosen transform's calls and ranges. For example, when `Document.applyTransform` forwards to `DocumentCommand.createTransform`, check that signature in `ts/commands.d.ts`.
 
 In the authorized write script, recheck the independently bound UUID, target identities, parents and protection. For insertion verify the intended parent and position first. After a move or transform compare the actual spread geometry with the intended result and the retained protected values. A shape can move while its matrix stays the same and its containing group's bounds follow it. Use the requested geometry as the postcondition unless the task also specifies a matrix. Apply the batch gate below when editing in bulk.
 

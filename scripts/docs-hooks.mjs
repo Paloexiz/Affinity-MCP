@@ -10,6 +10,22 @@ const hash = value => createHash('sha256').update(value).digest('hex');
 const ignored = name => /(^|\/)(?:\.git|\.scratch|\.serena|node_modules)(\/|$)/.test(name);
 const inside = (root, target) => { const rel = path.relative(root, target); return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel); };
 
+function canonicalPath(target) {
+  let current = path.resolve(target);
+  const suffix = [];
+  while (true) {
+    try {
+      const real = fs.realpathSync.native(current);
+      return suffix.length ? path.join(real, ...suffix.reverse()) : real;
+    } catch {
+      const parent = path.dirname(current);
+      if (parent === current) return path.resolve(target);
+      suffix.push(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
 class HookDiagnostic extends Error {
   constructor(publicMessage, file) {
     super(file === undefined ? publicMessage : `${publicMessage}: ${file}`);
@@ -29,8 +45,8 @@ function publicDiagnostic(error) {
 
 function readBytes(root, name) {
   const target = path.join(root, name);
-  const resolved = fs.realpathSync(target);
-  if (!inside(fs.realpathSync(root), resolved)) throw new HookDiagnostic('Repository path escapes its root', name);
+  const resolved = fs.realpathSync.native(target);
+  if (!inside(fs.realpathSync.native(root), resolved)) throw new HookDiagnostic('Repository path escapes its root', name);
   const stat = fs.statSync(target);
   if (!stat.isFile() || stat.size > MAX_FILE) throw new HookDiagnostic('Unsupported file size/type', name);
   return fs.readFileSync(target);
@@ -155,12 +171,14 @@ function editPaths(root, input) {
   const names = typeof args.command === 'string'
     ? Array.from(args.command.matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm), match => match[1].trim())
     : [args.file_path ?? args.path];
+  const canonicalRoot = canonicalPath(root);
+  const baseCwd = input.cwd ? canonicalPath(input.cwd) : canonicalRoot;
   const paths = new Set();
   for (const name of names) {
     if (typeof name !== 'string' || !name || name.includes('\0')) continue;
-    const absolute = path.resolve(input.cwd || root, name);
-    if (!inside(root, absolute)) continue;
-    const relative = path.relative(root, absolute).split(path.sep).join('/');
+    const absolute = canonicalPath(path.resolve(baseCwd, name));
+    if (!inside(canonicalRoot, absolute)) continue;
+    const relative = path.relative(canonicalRoot, absolute).split(path.sep).join('/');
     if (relative && !ignored(relative)) paths.add(relative);
   }
   return [...paths].sort();
@@ -202,7 +220,7 @@ function reminders(root, input, files, temp, now) {
     db.exec('CREATE TABLE IF NOT EXISTS markers (id TEXT PRIMARY KEY, value TEXT, expires INTEGER)');
     db.exec('CREATE INDEX IF NOT EXISTS expiry ON markers(expires) WHERE expires IS NOT NULL');
     db.prepare('DELETE FROM markers WHERE expires <= ?').run(now);
-    const scope = [root, input.session_id || '', input.turn_id || ''];
+    const scope = [canonicalPath(root), input.session_id || '', input.turn_id || ''];
     const key = (...parts) => hash(JSON.stringify([...scope, ...parts]));
     const pair = key('before', input.tool_use_id || input.tool_input, versions);
     const current = versions.length ? hash(JSON.stringify(versions.map(name => declaration(root, name)))) : '';
@@ -244,7 +262,7 @@ export function handleHook(root, input, { temp = tmpdir(), now = Date.now() } = 
 }
 
 async function main() {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const root = canonicalPath(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
   const [mode = 'hook', ...args] = process.argv.slice(2);
   if (mode === 'check') {
     const findings = privacyFindings(root);
@@ -252,6 +270,7 @@ async function main() {
     process.exitCode = findings.length ? 1 : 0;
   } else if (mode === 'hook') {
     let raw = '';
+    process.stdin.setEncoding('utf8');
     for await (const chunk of process.stdin) { raw += chunk; if (raw.length > 2 * 1024 * 1024) throw new HookDiagnostic('Hook input exceeds 2 MiB'); }
     console.log(JSON.stringify(handleHook(root, JSON.parse(raw))));
   } else throw new HookDiagnostic('Expected hook or check');

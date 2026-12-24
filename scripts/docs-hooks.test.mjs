@@ -71,6 +71,22 @@ test('PostToolUse routes only in-repo edit paths, including both ends of patch m
   assert.deepEqual(edit(root,'PostToolUse','Read',{path:'scripts/sample.mjs'}), {});
 });
 
+test('editPaths canonicalizes equivalent alias cwd paths back to the repo root', t => {
+  const root = fixture(t);
+  const aliasParent = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'docs-hooks-alias-'));
+  t.after(() => fs.rmSync(aliasParent, { recursive: true, force: true }));
+  const alias = path.join(aliasParent, 'repo-alias');
+  fs.symlinkSync(root, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  write(root, '.codex-plugin/plugin.json', '{"version":"0.1.0"}');
+  const extra = { cwd: path.join(alias, 'scripts'), tool_use_id: 'alias-edit', turn_id: 'alias-turn' };
+  const toolInput = { command: '*** Begin Patch\n*** Update File: ../.codex-plugin/plugin.json\n@@\n-old\n+new\n*** End Patch' };
+  assert.deepEqual(edit(root, 'PreToolUse', 'apply_patch', toolInput, extra), {});
+  write(root, '.codex-plugin/plugin.json', '{"version":"0.2.0"}');
+  const result = context(edit(root, 'PostToolUse', 'apply_patch', toolInput, extra));
+  assert.match(result, /10 处/);
+  assert.ok(result.includes('docs/architecture.md'));
+});
+
 test('general and changelog scopes are independent and repeat once per new turn', t => {
   const root = fixture(t);
   for (const [i, name] of ['skills/affinity-mcp/SKILL.md','skills/affinity-mcp/references/new.md','skills/affinity-mcp/scripts/test.mjs'].entries()) {

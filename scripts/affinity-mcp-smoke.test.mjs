@@ -58,6 +58,7 @@ function installProxy(root, {
   mkdirSync(join(root, scripts), { recursive: true });
   writeFileSync(join(root, scripts, "affinity-mcp-proxy.mjs"), `
     import assert from "node:assert/strict";
+    import { realpathSync } from "node:fs";
     import { createInterface } from "node:readline";
     const replies = ${JSON.stringify(replies)};
     const toolPages = ${JSON.stringify(toolPages)};
@@ -290,7 +291,7 @@ test("connection CLI resolves the selected host's launcher from a separate work 
   const { root, workspace, run, configure } = installedPlugin(t);
   const relative = scripts + "/affinity-mcp-proxy.mjs";
   function expectLaunch(config, expectedCwd) {
-    installProxy(root, { onClose: `if (process.cwd() !== ${JSON.stringify(realpathSync(expectedCwd))}) process.exitCode = 3;` });
+    installProxy(root, { onClose: `if (realpathSync.native(process.cwd()) !== ${JSON.stringify(realpathSync.native(expectedCwd))}) process.exitCode = 3;` });
     const result = run(config);
     assert.ifError(result.error);
     assert.equal(result.stderr, "");
@@ -307,7 +308,7 @@ test("connection CLI resolves the selected host's launcher from a separate work 
   expectFailure(run("codex"), "configuration: Unknown launcher variable");
   configure("codex", launch => { launch.args = [relative]; delete launch.cwd; });
   expectFailure(run("codex"), "configuration: Relative proxy path requires a Codex plugin root cwd");
-  configure("codex", launch => { launch.args = [join(realpathSync(root), relative)]; });
+  configure("codex", launch => { launch.args = [join(realpathSync.native(root), relative)]; });
   expectLaunch("codex", workspace);
 
   configure("shared", launch => { launch.cwd = "."; });
@@ -321,7 +322,7 @@ test("connection CLI resolves the selected host's launcher from a separate work 
 
   configure("antigravity", launch => { launch.env.CUSTOM_ROOT = "${PLUGIN_ROOT}/skills"; launch.env.LITERAL_DOLLAR = "$100"; });
   installProxy(root, {
-    onClose: `if (process.cwd() !== ${JSON.stringify(realpathSync(workspace))} || process.env.CUSTOM_ROOT !== ${JSON.stringify(`${realpathSync.native(root)}/skills`)} || process.env.LITERAL_DOLLAR !== "$100") process.exitCode = 3;`,
+    onClose: `if (realpathSync.native(process.cwd()) !== ${JSON.stringify(realpathSync.native(workspace))} || process.env.CUSTOM_ROOT !== ${JSON.stringify(`${realpathSync.native(root)}/skills`)} || process.env.LITERAL_DOLLAR !== "$100") process.exitCode = 3;`,
   });
   assert.equal(run("antigravity").status, 0);
 

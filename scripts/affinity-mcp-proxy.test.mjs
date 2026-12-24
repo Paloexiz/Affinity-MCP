@@ -1693,7 +1693,7 @@ try {
     const before = calls.length;
     const checked = await checkInstalledConnection(scratch, config);
     assert.equal(checked.status, "PASS");
-    assert.equal(checked.pluginRoot, realpathSync(scratch));
+    assert.equal(checked.pluginRoot, realpathSync.native(scratch));
     assert.equal(checked.pluginVersion, codex.version);
     assert.equal(checked.proxySha256, createHash("sha256").update(readFileSync(join(scratch, "skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs"))).digest("hex"));
     assert.match(checked.nodeVersion, /^v\d+\.\d+\.\d+$/);
@@ -1720,7 +1720,7 @@ try {
     writeFileSync(join(legacyRoot, file), JSON.stringify(config));
     const before = calls.length;
     const checked = await checkInstalledConnection(legacyRoot, launch);
-    assert.equal(checked.pluginRoot, realpathSync(legacyRoot));
+    assert.equal(checked.pluginRoot, realpathSync.native(legacyRoot));
     assert.equal(checked.pluginVersion, codex.version);
     assert.equal(checked.proxySha256, createHash("sha256").update(readFileSync(legacyProxy)).digest("hex"));
     assert.equal(checked.status, "PASS");
@@ -1822,7 +1822,7 @@ try {
       assert.equal(result.stderr, "");
       const summary = JSON.parse(result.stdout);
       assert.equal(summary.status, "PASS", "The direct smoke entry must actually execute");
-      assert.equal(summary.pluginRoot, realpathSync(scratch));
+      assert.equal(summary.pluginRoot, realpathSync.native(scratch));
       assert.equal(summary.configuration, config);
       assert.equal(summary.tools, 4);
       assert.equal(summary.fallback, false);

@@ -48,23 +48,34 @@ function expectFailure(result, message) {
 function installProxy(root, {
   text = "JavaScript SDK for the Affinity application require('/document') console.log()",
   isError, fallback = false, afterPreamble = "", onClose = "", throughPreambleBytes = 0,
+  initializeMeta, toolPages = [[{ name: "read_sdk_documentation_topic" }]], verifyOnline = false,
 } = {}) {
   const { name, version } = JSON.parse(readFileSync(join(root, codexManifest), "utf8"));
   const replies = {
-    initialize: { protocolVersion: "2025-11-25", serverInfo: { name, version } },
-    "tools/list": { tools: [{ name: "read_sdk_documentation_topic" }] },
+    initialize: { protocolVersion: "2025-11-25", serverInfo: { name, version }, _meta: initializeMeta },
     "tools/call": { content: [{ type: "text", text }], isError },
   };
   mkdirSync(join(root, scripts), { recursive: true });
   writeFileSync(join(root, scripts, "affinity-mcp-proxy.mjs"), `
+    import assert from "node:assert/strict";
     import { createInterface } from "node:readline";
     const replies = ${JSON.stringify(replies)};
+    const toolPages = ${JSON.stringify(toolPages)};
     let sentBytes = 0;
     for await (const line of createInterface({ input: process.stdin })) {
-      const { id, method } = JSON.parse(line);
+      const { id, method, params } = JSON.parse(line);
       if (id === undefined) continue;
-      if (method === "tools/list" && ${fallback}) console.error("Affinity discovery unavailable; using fallback tools:");
-      let reply = JSON.stringify({ jsonrpc: "2.0", id, result: replies[method] });
+      if (method === "initialize" && ${verifyOnline}) {
+        assert.equal(process.env.AFFINITY_MCP_DISCOVERY, "online");
+        assert.equal(params._meta["affinity-mcp/compareCatalog"], true);
+      }
+      let result = replies[method];
+      if (method === "tools/list") {
+        if (${fallback}) console.error("Affinity discovery unavailable; using fallback tools:");
+        const index = Number(params.cursor ?? 0);
+        result = { tools: toolPages[index], nextCursor: index + 1 < toolPages.length ? String(index + 1) : undefined };
+      }
+      let reply = JSON.stringify({ jsonrpc: "2.0", id, result });
       if (method === "tools/list" && ${throughPreambleBytes}) {
         const lastReply = JSON.stringify({ jsonrpc: "2.0", id: id + 1, result: replies["tools/call"] });
         reply = reply.padEnd(${throughPreambleBytes} - sentBytes - Buffer.byteLength(lastReply) - 2);
@@ -75,6 +86,52 @@ function installProxy(root, {
     ${onClose}
   `);
 }
+
+test("connection CLI forces online discovery and compares all catalog pages", t => {
+  const { root, run, configure } = installedPlugin(t);
+  configure("codex", launch => {
+    launch.env.AFFINITY_MCP_DISCOVERY = "local";
+    if (process.platform === "win32") launch.env.Affinity_Mcp_Discovery = "local";
+  });
+  const reader = {
+    name: "read_sdk_documentation_topic", description: "Read a topic",
+    inputSchema: { type: "object", properties: { filename: { type: "string" } }, required: ["filename"] },
+  };
+  const otherTool = { name: "list_sdk_documentation_topics", description: "List topics", inputSchema: { type: "object" } };
+  const staticReader = {
+    name: reader.name, description: reader.description, _meta: { extra: true },
+    inputSchema: { required: ["filename"], properties: { filename: { type: "string" } }, type: "object" },
+  };
+  function check(staticTools, matches, toolPages = [[reader], [otherTool]]) {
+    installProxy(root, {
+      toolPages, verifyOnline: true,
+      initializeMeta: { "affinity-mcp/discovery": "online", "affinity-mcp/staticTools": staticTools },
+    });
+    const result = run("codex");
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout).catalogMatchesStatic, matches);
+  }
+  check([otherTool, staticReader], true);
+  check([otherTool, { ...staticReader, description: "Different topic reader" }], false);
+  check([otherTool, { ...staticReader, inputSchema: { ...staticReader.inputSchema, required: [] } }], false);
+  check([otherTool, { ...staticReader, inputSchema: { ...staticReader.inputSchema, properties: { filename: { type: "number" } } } }], false);
+  check([otherTool, staticReader, staticReader], false);
+  check([otherTool, staticReader], false, [[reader], [otherTool, reader]]);
+});
+
+test("connection CLI accepts older metadata and rejects false online discovery", t => {
+  const { root, run } = installedPlugin(t);
+  for (const initializeMeta of [undefined, { unrelated: true }]) {
+    installProxy(root, { initializeMeta });
+    const result = run("codex");
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout).catalogMatchesStatic, null);
+  }
+  for (const initializeMeta of [{ "affinity-mcp/discovery": "local" }, { "affinity-mcp/staticTools": [] }]) {
+    installProxy(root, { initializeMeta });
+    expectFailure(run("codex"), "initialize: The configured proxy did not initialize in online discovery mode");
+  }
+});
 
 test("stderr uses a byte budget and only retains fallback diagnostics inside it", t => {
   const { root, run } = installedPlugin(t);

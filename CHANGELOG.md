@@ -2,6 +2,16 @@
 
 English | [简体中文](CHANGELOG.zh-cn.md)
 
+## Unreleased
+
+### 0.7.0-dev.2
+
+#### Changed
+
+- Extended the bundled Skill's text editing guidance for unlinked single frames to cover variable-length and cross-run compound replacements that reapply formatting using post-edit story ranges (attribute and undo readback verified; check visible layout per task, and linked frames remain outside the recorded samples).
+- Updated the bundled Skill's font, colour, and fill snapshot guidance to reflect variable-bold object readback (`{ regular, bold }`), non-RGB colour-space preservation alongside silent `rgbauf` conversion, and `GradientFill`, `NoFill`, and `HatchFill` readback (bitmap/mesh/diffusion fills, spot colours, and `isVariableItalic === true` remain outside the recorded samples).
+- Updated the bundled Skill's hierarchy guidance to cover populating and moving nodes into non-empty `node.enclosures` separately from `node.children` with single-step undo (check clipping or masking appearance per task).
+
 ## 2026-12-24
 
 ### 0.7.0-dev.1

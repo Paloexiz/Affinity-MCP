@@ -37,7 +37,7 @@ npm run version:set -- --version 0.7.0
 <a id="production-content"></a>
 ## 生产分发范围（`main`）
 
-Codex、Claude Code 与 ZCode 默认从 `main` 分支安装插件。因此 `main` 仅保留面向用户的安装树与发布所需工作流，不混入 `docs/`、`scripts/`、测试或 `assets/sdk-evidence/`。
+Codex、Claude Code 与 ZCode 默认从 `main` 分支安装插件。因此 `main` 仅保留面向用户的安装树与发布所需工作流，不混入 `docs/`、`scripts/`、测试、`assets/sdk-evidence/`，也不混入 `assets/affinity-mcp-social-preview.svg` 与 `assets/affinity-mcp-social-preview.png`。
 
 机器可读的唯一允许清单为 [`scripts/production-files.json`](../scripts/production-files.json)，生产专用忽略模板为 [`scripts/production.gitignore`](../scripts/production.gitignore)，主要涵盖：
 

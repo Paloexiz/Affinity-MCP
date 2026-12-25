@@ -48,6 +48,7 @@ flowchart LR
 | [`inspection-preview.mjs`](../skills/affinity-mcp/scripts/inspection-preview.mjs) | 用已导出 PNG 和同次核验的几何生成独立 SVG 检查图，标出完整 Bleed、Trim 与启用的 Margin，以棋盘底显示原图透明区；仅用 Node 内置模块 | 不连接 Affinity、不写工程、不改代理；不是原生辅助线开关或自动印前验收，SVG 的本地渲染与宿主交付另行验证 |
 | `docs/` 中的公共技术文档与根目录 `AGENTS.md` | 架构、版本记录、脱敏技术摘要及维护约定 | 仅在开发分支维护，不进入生产安装树；不能引用被 Git 忽略的内容 |
 | `assets/sdk-evidence/` | 开发文档和检查图回归使用的公开合成图片、几何夹具，含三框接排、界面文字转换、资源包失真对照、单框溢出显示/隐藏对照、单框整数高度搜索样本、两张 [Layout 三页跨页的 JPEG](sdk/evidence/2026-12-07-layout-page-geometry.md) 与[单跨页 RGB 出血导出 PNG](sdk/3.3.3.5004-macos.md#rgb-bleed-export) | 不属于运行依赖，不进入 `main` 或生产安装包；真实 SDK 样本的适用范围见各证据页，图片不能推导完整功能通过 |
+| `assets/affinity-mcp-social-preview.svg` 与 `assets/affinity-mcp-social-preview.png` | GitHub 仓库 Social Preview 矢量源文件与导出 PNG | 仅在 `develop` 维护，不进入 `main` 或生产安装包，也不替代仓库 Settings 中的手动上传 |
 | 本地内部归档 | 原始问题、个人工作材料和实验原始输出 | 保持忽略，不作为 docs 的内容依赖或证据引用 |
 
 开发检查工具随仓提供 [Marked 18.4.0 的 ESM](../scripts/vendor/marked/marked.mjs) 和[许可证](../scripts/vendor/marked/LICENSE)，来源为[上游发布包](https://www.npmjs.com/package/marked/v/18.4.0)。HTML 扫描使用 parse5 分词器，由 parse5-sax-parser 处理命名空间和分词模式。链接检查器从同一模块导入 entities 的解码函数，在固定 README 版本指南链接时识别 HTML 属性中的字符引用。三个包的版本、许可与重建方法见[随仓模块说明](../scripts/vendor/parse5/README.md)。

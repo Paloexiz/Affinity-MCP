@@ -1,0 +1,146 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Development ref or full commit SHA to export
+        required: false
+        default: develop
+        type: string
+  push:
+    branches:
+      - main
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare-main-pr:
+    name: Prepare main sync PR
+    if: github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: write
+      pull-requests: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.source_ref }}
+          path: dev
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Validate and export production tree
+        id: export
+        shell: bash
+        run: |
+          set -euo pipefail
+          SOURCE_COMMIT="$(git -C dev rev-parse HEAD)"
+          node dev/scripts/check-version.mjs --channel stable --root dev
+          VERSION="$(node -p 'JSON.parse(require("node:fs").readFileSync("dev/.codex-plugin/plugin.json","utf8")).version')"
+          node dev/scripts/export-production.mjs --root dev --commit "$SOURCE_COMMIT" --output "$RUNNER_TEMP/production"
+          echo "source_commit=$SOURCE_COMMIT" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "branch=release/main-v$VERSION" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          path: prod
+          fetch-depth: 1
+
+      - name: Push sync branch and open or update PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_COMMIT: ${{ steps.export.outputs.source_commit }}
+          VERSION: ${{ steps.export.outputs.version }}
+          BRANCH: ${{ steps.export.outputs.branch }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C prod checkout -B "$BRANCH"
+          find prod -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
+          cp -a "$RUNNER_TEMP/production/." prod/
+          git -C prod add -A
+          if git -C prod diff --cached --quiet; then
+            echo "Production tree is already up to date with $SOURCE_COMMIT."
+            exit 0
+          fi
+          git -C prod config user.name "github-actions[bot]"
+          git -C prod config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C prod commit -m "release: publish $VERSION" -m "Source: $SOURCE_COMMIT"
+          REMOTE_SHA="$(git -C prod ls-remote --heads origin "$BRANCH" | awk '{print $1}')"
+          git -C prod push --force-with-lease="refs/heads/$BRANCH:$REMOTE_SHA" origin "HEAD:refs/heads/$BRANCH"
+
+          BODY="$(printf 'Sync production distribution tree for `%s` from `%s`.\n\n- Exported via `scripts/export-production.mjs`\n- After merging into `main`, `release.yml` tags `v%s` and creates the GitHub Release.' "$VERSION" "$SOURCE_COMMIT" "$VERSION")"
+          EXISTING="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')"
+          if [[ -n "$EXISTING" ]]; then
+            gh pr edit "$EXISTING" --repo "$GITHUB_REPOSITORY" --title "release: publish $VERSION" --body "$BODY"
+          else
+            gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" --title "release: publish $VERSION" --body "$BODY"
+          fi
+
+  publish-release:
+    name: Tag and publish GitHub Release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: prod
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Resolve source development commit
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          MSG="$(git -C prod show -s --format=%B HEAD)"
+          SOURCE_COMMIT="$(sed -n '/^Source: [0-9a-f]\{40,64\}$/{ s/^Source: //; p; q; }' <<< "$MSG")"
+          if [[ -n "$SOURCE_COMMIT" ]]; then
+            echo "ref=$SOURCE_COMMIT" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=develop" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ steps.source.outputs.ref }}
+          path: dev-tools
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Create tag and GitHub Release if missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node dev-tools/scripts/check-version.mjs --channel stable --root prod
+          VERSION="$(node -p 'JSON.parse(require("node:fs").readFileSync("prod/.codex-plugin/plugin.json","utf8")).version')"
+          TAG="v$VERSION"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "Tag $TAG already exists; skipping release creation."
+            exit 0
+          fi
+          node dev-tools/scripts/check-version.mjs --root prod --extract-notes "$VERSION" > "$RUNNER_TEMP/release-notes.md"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$TARGET_SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md"

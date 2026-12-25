@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 const CLIENT_PROTOCOL_VERSION = "2025-11-25";
+const PROXY_VERSION = "0.7.0";
 const AFFINITY_BASE_URL = process.env.AFFINITY_MCP_BASE_URL || "http://localhost:6767";
 const AFFINITY_PROTOCOL_VERSION =
   process.env.AFFINITY_MCP_PROTOCOL_VERSION || "2025-11-25";
@@ -9,6 +10,20 @@ if (timeoutSetting !== undefined && (!/^\d+$/.test(timeoutSetting) || Number(tim
   throw new Error("AFFINITY_MCP_REQUEST_TIMEOUT_MS must be an integer from 100 to 300000 milliseconds");
 }
 const REQUEST_TIMEOUT_MS = timeoutSetting === undefined ? 30000 : Number(timeoutSetting);
+const DISCOVERY_MODE = process.env.AFFINITY_MCP_DISCOVERY ?? "local";
+if (!["local", "online"].includes(DISCOVERY_MODE)) {
+  throw new Error("AFFINITY_MCP_DISCOVERY must be local or online");
+}
+// Reserve time for a first submission and for the host to receive a diagnostic.
+const CONNECT_MS = Math.min(10_000, Math.floor(REQUEST_TIMEOUT_MS * 0.6));
+const COLD_REQUEST_MS = REQUEST_TIMEOUT_MS - Math.min(1000, Math.floor(REQUEST_TIMEOUT_MS / 10));
+const DISCOVERY_IDLE_MS = 30_000;
+
+function remaining(deadline, phase, method) {
+  const ms = Math.floor(deadline - performance.now());
+  if (ms < 1) throw failure(phase, "Deadline expired before submission", method, "not_submitted");
+  return ms;
+}
 
 function baseDirectoryUrl() {
   const base = new URL(AFFINITY_BASE_URL);
@@ -16,8 +31,7 @@ function baseDirectoryUrl() {
   return base;
 }
 
-function failure(phase, cause, method) {
-  const outcome = method === "tools/call" ? "unknown" : "not_submitted";
+function failure(phase, cause, method, outcome = method === "tools/call" ? "unknown" : "not_submitted") {
   const guidance = outcome === "unknown"
     ? " The tool may have executed. Inspect the target state before retrying; do not replay blindly."
     : phase === "connect" ? " Check the configured endpoint, whether Affinity is running and MCP is enabled." : "";
@@ -32,54 +46,56 @@ const isRequestId = value => typeof value === "string" || Number.isInteger(value
 const STATIC_TOOLS = [
   {
     name: "add_sdk_hint",
-    description: "Add a hint to the Affinity SDK preamble document for future sessions.",
+    description: "Add a hint to the preamble document so future sessions can be more efficient.",
     inputSchema: {
       type: "object",
-      properties: { hint: { type: "string", description: "The hint to add." } },
+      properties: { hint: { type: "string", description: "The hint to add to the preamble." } },
       required: ["hint"],
     },
   },
   {
     name: "execute_script",
     description:
-      "Execute JavaScript in Affinity and return results. Read the preamble documentation first.",
+      "Execute Javascript and return the results. You MUST read the 'preamble' documentation before using this tool.",
     inputSchema: {
       type: "object",
       properties: {
-        script: { type: "string", description: "JavaScript to execute in Affinity." },
+        script: { type: "string", description: "The Javascript to execute" },
       },
       required: ["script"],
     },
   },
   {
     name: "list_library_scripts",
-    description: "List scripts currently saved in Affinity's script library.",
+    description: "List the names of the scripts in the script library.",
     inputSchema: { type: "object" },
   },
   {
     name: "list_sdk_documentation",
-    description: "List Affinity SDK documentation topics.",
+    description: "List SDK documentation topics.",
+    annotations: { readOnlyHint: true },
     inputSchema: { type: "object" },
   },
   {
     name: "read_library_script",
-    description: "Read a script from Affinity's script library.",
+    description: "Read a script from the script library.",
     inputSchema: {
       type: "object",
-      properties: { title: { type: "string", description: "The script title." } },
+      properties: { title: { type: "string", description: "The title of the script to read." } },
       required: ["title"],
     },
   },
   {
     name: "read_sdk_documentation_topic",
     description:
-      "Read an Affinity SDK documentation topic. Call this with filename 'preamble' before other SDK topics.",
+      "Read SDK documentation topic. You MUST run this tool with the 'preamble' file before any other files.",
+    annotations: { readOnlyHint: true },
     inputSchema: {
       type: "object",
       properties: {
         filename: {
           type: "string",
-          description: "SDK documentation filename from list_sdk_documentation.",
+          description: "The SDK documentation filename from list_sdk_documentation",
         },
       },
       required: ["filename"],
@@ -87,13 +103,14 @@ const STATIC_TOOLS = [
   },
   {
     name: "render_selection",
-    description: "Render selected Affinity nodes to a base64 JPEG.",
+    description: "Render the currently selected nodes to a base64 encoded JPEG. The JPEG has a maximum dimension of 1024px, so may be downscaled.",
+    annotations: { readOnlyHint: true },
     inputSchema: {
       type: "object",
       properties: {
         document_session_uuid: {
           type: "string",
-          description: "The session UUID of the document to render.",
+          description: "The session Uuid of the document to render.",
         },
       },
       required: ["document_session_uuid"],
@@ -101,13 +118,14 @@ const STATIC_TOOLS = [
   },
   {
     name: "render_spread",
-    description: "Render an Affinity spread to a base64 JPEG.",
+    description: "Render a spread to a base64 encoded JPEG. The JPEG has a maximum dimension of 1024px, so may be downscaled.",
+    annotations: { readOnlyHint: true },
     inputSchema: {
       type: "object",
       properties: {
         document_session_uuid: {
           type: "string",
-          description: "The session UUID of the document to render.",
+          description: "The session Uuid of the document to render.",
         },
         spread_index: {
           type: "number",
@@ -119,41 +137,43 @@ const STATIC_TOOLS = [
   },
   {
     name: "report_sdk_issue",
-    description: "Report a real Affinity SDK issue to Affinity.",
+    description: "Report an issue with the SDK to the Affinity. Be sure the issue is real before reporting.",
     inputSchema: {
       type: "object",
       properties: {
-        description: { type: "string", description: "Description of the SDK issue." },
-        code: { type: "string", description: "JavaScript demonstrating the issue." },
+        description: { type: "string", description: "A description of the SDK issue" },
+        code: { type: "string", description: "JavaScript demonstrating the issue, if appropriate" },
       },
       required: ["description"],
     },
   },
   {
     name: "save_script_to_library",
-    description: "Save a completed JavaScript script into Affinity's script library.",
+    description: "Completed scripts can be saved to the Affinity script library for use later on.",
     inputSchema: {
       type: "object",
       properties: {
-        title: { type: "string", description: "Script title." },
-        description: { type: "string", description: "Brief script description." },
-        code: { type: "string", description: "The JavaScript code." },
+        title: { type: "string", description: "The title of the script" },
+        description: { type: "string", description: "A brief description of the script" },
+        code: { type: "string", description: "The JavaScript itself" },
       },
       required: ["title", "description", "code"],
     },
   },
   {
     name: "search_sdk_hints",
-    description: "Search Affinity SDK hints for a problem or task.",
+    description: "Search a global pool of SDK hints from millions of other MCP sessions. Use it to check for existing solutions to problems you are facing.",
     inputSchema: {
       type: "object",
       properties: {
-        prompt: { type: "string", description: "The issue or task to search for." },
+        prompt: { type: "string", description: "A prompt describing the issue you are facing." },
       },
       required: ["prompt"],
     },
   },
 ];
+
+const READ_ONLY_TOOLS = new Set(STATIC_TOOLS.filter(tool => tool.annotations?.readOnlyHint === true).map(tool => tool.name));
 
 class AffinitySseClient {
   constructor() {
@@ -164,27 +184,59 @@ class AffinitySseClient {
     this.connected = false;
     this.connecting = null;
     this.finishEndpointWait = null;
+    this.discovery = null;
   }
 
-  async connect() {
+  acquire() {
+    const deadline = this.connected ? null : performance.now() + COLD_REQUEST_MS;
+    const ready = this.#ensureConnected();
+    const discovery = this.discovery;
+    if (discovery) {
+      clearTimeout(discovery.timer);
+      discovery.timer = null;
+      discovery.active++;
+    }
+    return { ready, deadline, controller: this.controller, [Symbol.dispose]: () => this.#release(discovery) };
+  }
+
+  #release(discovery) {
+    if (!discovery || this.discovery !== discovery) return;
+    discovery.active--;
+    if (discovery.active || discovery.timer || !this.connected) return;
+    discovery.timer = setTimeout(() => {
+      if (this.discovery !== discovery) return;
+      discovery.timer = null;
+      if (!discovery.active) this.close();
+    }, DISCOVERY_IDLE_MS);
+    discovery.timer.unref();
+  }
+
+  #stopDiscovery() {
+    if (this.discovery?.timer) clearTimeout(this.discovery.timer);
+    this.discovery = null;
+  }
+
+  async #ensureConnected() {
     if (this.connected) return;
     if (this.connecting) return this.connecting;
-    this.connecting = this.#connect();
+    const connecting = this.connecting = this.#connect();
     try {
-      await this.connecting;
+      await connecting;
     } catch (err) {
-      await this.close();
+      if (this.connecting === connecting) this.close();
       throw err;
     } finally {
-      this.connecting = null;
+      if (this.connecting === connecting) this.connecting = null;
     }
   }
 
   async #connect() {
     this.close();
     this.controller = new AbortController();
+    this.discovery = { active: 0, timer: null };
     const controller = this.controller;
-    const timer = setTimeout(() => controller.abort(), 30000);
+    const deadline = performance.now() + CONNECT_MS;
+    const timer = setTimeout(() => controller.abort(failure("connect", "Timed out opening SSE")), CONNECT_MS);
     let res;
     try {
       const discovery = baseDirectoryUrl();
@@ -195,14 +247,18 @@ class AffinitySseClient {
         redirect: "error",
       });
     } catch (err) {
+      controller.signal.throwIfAborted();
       throw failure("connect", err.message);
     } finally {
       clearTimeout(timer);
     }
+    controller.signal.throwIfAborted();
     if (!res.ok || !res.body) {
       throw failure("connect", `SSE HTTP ${res.status}`);
     }
-    const endpointReady = this.#waitForEndpoint(controller);
+    const endpointWaitMs = Math.min(5000, Math.floor(deadline - performance.now()));
+    if (endpointWaitMs < 1) throw failure("endpoint", "Timed out waiting for endpoint");
+    const endpointReady = this.#waitForEndpoint(controller, endpointWaitMs);
     endpointReady.catch(() => {});
     this.#readSse(res.body, controller);
     await endpointReady;
@@ -210,8 +266,8 @@ class AffinitySseClient {
     const initialized = await this.request("initialize", {
       protocolVersion: AFFINITY_PROTOCOL_VERSION,
       capabilities: {},
-      clientInfo: { name: "affinity-mcp-proxy", version: "0.6.3" },
-    });
+      clientInfo: { name: "affinity-mcp-proxy", version: PROXY_VERSION },
+    }, remaining(deadline, "post", "initialize"));
     controller.signal.throwIfAborted();
     if (typeof initialized.protocolVersion !== "string" || !isObject(initialized.capabilities) ||
         !isObject(initialized.serverInfo) || typeof initialized.serverInfo.name !== "string" ||
@@ -221,7 +277,8 @@ class AffinitySseClient {
     if (initialized.protocolVersion !== AFFINITY_PROTOCOL_VERSION) {
       throw failure("upstream", "Unsupported upstream protocol version", "initialize");
     }
-    await this.#post({ jsonrpc: "2.0", method: "notifications/initialized", params: {} }, controller);
+    await this.#post({ jsonrpc: "2.0", method: "notifications/initialized", params: {} },
+      controller, remaining(deadline, "post", "notifications/initialized"));
     controller.signal.throwIfAborted();
     if (this.controller !== controller || !this.endpointPath) {
       throw failure("sse", "connection closed during initialization");
@@ -230,6 +287,8 @@ class AffinitySseClient {
   }
 
   close() {
+    this.#stopDiscovery();
+    this.connecting = null;
     this.connected = false;
     this.endpointPath = null;
     this.controller?.abort(failure("sse", "connection closed"));
@@ -352,20 +411,21 @@ class AffinitySseClient {
 
   #endStream(controller, err) {
     if (this.controller !== controller || controller.signal.aborted) return;
+    this.#stopDiscovery();
     this.connected = false;
     this.endpointPath = null;
     this.#clearPending(err.data.phase, err.data.cause);
     controller.abort(err);
   }
 
-  #waitForEndpoint(controller) {
+  #waitForEndpoint(controller, waitMs) {
     const { signal } = controller;
     if (signal.aborted) return Promise.reject(signal.reason);
     if (this.endpointPath) return Promise.resolve();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.#endStream(controller, failure("endpoint", "Timed out waiting for endpoint"));
-      }, 5000);
+      }, waitMs);
       const finish = () => {
         this.finishEndpointWait = null;
         clearTimeout(timer);
@@ -378,23 +438,24 @@ class AffinitySseClient {
     });
   }
 
-  async request(method, params) {
-    if (!this.endpointPath) throw this.controller?.signal.reason || failure("endpoint", "endpoint is not ready");
+  async request(method, params, timeout = REQUEST_TIMEOUT_MS) {
+    if (!this.endpointPath) throw this.controller?.signal.reason || failure("endpoint", "endpoint is not ready", method, "not_submitted");
+    if (method === "tools/call") this.#stopDiscovery();
     const id = this.nextId++;
     let postComplete = false;
     const result = new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         if (this.pending.has(id)) {
           this.pending.delete(id);
-          reject(failure(postComplete ? "response" : "post", `Timed out waiting for ${method} after ${REQUEST_TIMEOUT_MS} ms`, method));
+          reject(failure(postComplete ? "response" : "post", `Timed out waiting for ${method} after ${timeout} ms`, method));
         }
-      }, REQUEST_TIMEOUT_MS);
+      }, timeout);
       this.pending.set(id, { resolve, reject, timer, method });
     });
 
     // The first terminal event wins, including an SSE reply before POST completes.
     // Always observe the POST rejection, even after its request has settled.
-    this.#post({ jsonrpc: "2.0", id, method, params }).then(() => {
+    this.#post({ jsonrpc: "2.0", id, method, params }, this.controller, timeout).then(() => {
       postComplete = true;
     }).catch(err => {
       const pending = this.pending.get(id);
@@ -407,32 +468,43 @@ class AffinitySseClient {
     return result;
   }
 
-  async #post(payload, controller = this.controller) {
+  async #post(payload, controller, timeout = REQUEST_TIMEOUT_MS) {
     if (!controller || this.controller !== controller) throw failure("sse", "connection closed");
     controller.signal.throwIfAborted();
     if (!this.endpointPath) throw failure("endpoint", "endpoint is not ready");
+    // An SSE result can arrive before its POST finishes. Upstream replies also use POST.
+    const discovery = this.discovery;
+    if (discovery) discovery.active++;
     try {
       const res = await fetch(this.endpointPath, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(timeout)]),
         redirect: "error",
       });
       if (!res.ok) throw new Error(`HTTP ${res.status} ${await res.text()}`);
     } catch (err) {
       controller.signal.throwIfAborted();
       throw failure("post", err.message, payload.method);
+    } finally {
+      this.#release(discovery);
     }
   }
 
-  async listTools(params = {}) {
-    await this.connect();
-    const result = await this.request("tools/list", params);
+  async listTools(params, timeout) {
+    const result = await this.request("tools/list", params, timeout);
     if (Array.isArray(result.tools)) {
       // ZCode gives a tool's timeoutMs precedence over the server's call timeout.
       for (const tool of result.tools) {
         if (isObject(tool?._meta)) delete tool._meta.timeoutMs;
+        if (!READ_ONLY_TOOLS.has(tool?.name)) continue;
+        const { annotations = {} } = tool;
+        if (!isObject(annotations) || Object.hasOwn(annotations, "readOnlyHint") || annotations.destructiveHint === true) continue;
+        if (["destructiveHint", "idempotentHint", "openWorldHint"].some(
+          hint => Object.hasOwn(annotations, hint) && typeof annotations[hint] !== "boolean",
+        )) continue;
+        tool.annotations = { ...annotations, readOnlyHint: true };
       }
     }
     return result;
@@ -442,7 +514,18 @@ class AffinitySseClient {
 
 const affinity = new AffinitySseClient();
 // Client IDs are independent of the transport's upstream pending IDs.
-const waitingToolCalls = new Map();
+const cancellable = new Map();
+
+function cancelRequest(id) {
+  const request = cancellable.get(id);
+  if (!request) return;
+  cancellable.delete(id);
+  if (affinity.connected || affinity.controller !== request.controller) return;
+  for (const other of cancellable.values()) {
+    if (other.controller === request.controller) return;
+  }
+  affinity.close();
+}
 const MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
 const MAX_HEADER_BYTES = 16 * 1024;
 let storage = Buffer.alloc(0), buffered = 0;
@@ -537,7 +620,7 @@ function receive(rawMessage) {
     if (message.method === "notifications/cancelled" && isObject(params) && isRequestId(params.requestId) &&
         (!Object.hasOwn(params, "reason") || typeof params.reason === "string") &&
         (!Object.hasOwn(params, "_meta") || isObject(params._meta))) {
-      waitingToolCalls.delete(params.requestId);
+      cancelRequest(params.requestId);
     }
     return;
   }
@@ -548,39 +631,56 @@ function receive(rawMessage) {
   handleMessage(message).catch(err => sendError(message.id, -32603, err.message));
 }
 
-process.stdin.on("end", async () => {
-  await affinity.close();
+process.stdin.on("end", () => {
+  affinity.close();
   if (!process.exitCode) process.exit(0);
 });
 
-process.on("SIGINT", async () => {
-  await affinity.close();
+process.on("SIGINT", () => {
+  affinity.close();
   process.exit(0);
 });
 
-process.on("SIGTERM", async () => {
-  await affinity.close();
+process.on("SIGTERM", () => {
+  affinity.close();
   process.exit(0);
 });
 
-async function forwardToolCall(message) {
-  const { id, params } = message;
-  if (waitingToolCalls.has(id)) {
-    sendError(id, -32600, "Tool call ID already waiting for connection");
+async function forwardRequest({ id, method, params = {} }) {
+  if (cancellable.has(id)) {
+    sendError(id, -32600, "Request ID already in use");
     return;
   }
-  waitingToolCalls.set(id, message);
-  let connectionError;
-  try {
-    await affinity.connect();
-  } catch (error) {
-    connectionError = error;
+  const listing = method === "tools/list";
+  const firstPage = listing && !Object.hasOwn(params, "cursor");
+  if (firstPage && DISCOVERY_MODE === "local" && !affinity.connected) {
+    sendResult(id, { tools: STATIC_TOOLS });
+    return;
   }
-  // A cancelled waiter owns neither a response nor any later use of its ID.
-  if (waitingToolCalls.get(id) !== message) return;
-  waitingToolCalls.delete(id);
-  if (connectionError) throw connectionError;
-  sendResult(id, await affinity.request("tools/call", { name: params.name, arguments: params.arguments ?? {} }));
+  using connection = affinity.acquire();
+  cancellable.set(id, connection);
+  let timeout;
+  try {
+    await connection.ready;
+    if (cancellable.get(id) !== connection) return;
+    connection.controller.signal.throwIfAborted();
+    timeout = connection.deadline === null ? REQUEST_TIMEOUT_MS : remaining(connection.deadline, "connect", method);
+    if (listing) {
+      const result = await affinity.listTools(params, timeout);
+      if (cancellable.get(id) === connection) sendResult(id, result);
+      return;
+    }
+  } catch (error) {
+    if (cancellable.get(id) !== connection) return;
+    if (!firstPage) throw error;
+    console.error(`Affinity discovery unavailable; using fallback tools: ${error.message}`);
+    sendResult(id, { tools: STATIC_TOOLS });
+    return;
+  } finally {
+    if (cancellable.get(id) === connection) cancellable.delete(id);
+  }
+  // A tool already attempted upstream must report its outcome even after cancellation.
+  sendResult(id, await affinity.request(method, { name: params.name, arguments: params.arguments ?? {} }, timeout));
 }
 
 async function handleMessage(message) {
@@ -594,7 +694,10 @@ async function handleMessage(message) {
         sendResult(message.id, {
           protocolVersion: CLIENT_PROTOCOL_VERSION,
           capabilities: { tools: {} },
-          serverInfo: { name: "affinity-mcp", version: "0.6.3" },
+          serverInfo: { name: "affinity-mcp", version: PROXY_VERSION },
+          ...(message.params._meta?.["affinity-mcp/compareCatalog"] === true && {
+            _meta: { "affinity-mcp/discovery": DISCOVERY_MODE, "affinity-mcp/staticTools": STATIC_TOOLS },
+          }),
           instructions:
             "On each new upstream Affinity connection, or after a preamble refusal, read the 'preamble' with read_sdk_documentation_topic and read only the affected SDK topics needed for the current script (including read-only inventory), checking native ranges before constrained calls or struct writes. " +
             "An upstream SSE reconnect in the same stdio process does not repeat the host initialize handshake. Re-identify the target if its UUID is invalid. " +
@@ -614,13 +717,7 @@ async function handleMessage(message) {
           sendError(message.id, -32602, "cursor must be a string");
           break;
         }
-        try {
-          sendResult(message.id, await affinity.listTools(params));
-        } catch (err) {
-          if (Object.hasOwn(params, "cursor")) throw err;
-          console.error(`Affinity discovery unavailable; using fallback tools: ${err.message}`);
-          sendResult(message.id, { tools: STATIC_TOOLS });
-        }
+        await forwardRequest(message);
         break;
       }
 
@@ -630,7 +727,7 @@ async function handleMessage(message) {
           sendError(message.id, -32602, "tools/call requires a string name and object arguments");
           break;
         }
-        await forwardToolCall(message);
+        await forwardRequest(message);
         break;
 
       case "resources/list":

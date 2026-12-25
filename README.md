@@ -161,7 +161,8 @@ See the [SDK reference](skills/affinity-mcp/references/sdk-verified.md) for full
 | Duplicate tools | Disable any other plugin or MCP entry that also provides Affinity tools. |
 | Updates not applied | Refresh the marketplace in your client, update the plugin, and restart your session to clear cached tools and Skill files. |
 | Permission denied | Make sure **Access files on your Desktop** is enabled in Affinity Settings and the target file is inside your Desktop directory. |
-| Request timeouts | Bundled host configs set a 30-second tool limit. To adjust the proxy's upstream request/POST timeout, set `AFFINITY_MCP_REQUEST_TIMEOUT_MS` (integer `100`–`300000` ms, default `30000`) in the proxy environment and restart the proxy; host timeouts are configured separately. |
+| Tool discovery | With the default `AFFINITY_MCP_DISCOVERY=local`, the proxy lists bundled tools until the first call connects to Affinity. Custom ports and protocols use the same default. To fetch the latest catalog at startup, set `AFFINITY_MCP_DISCOVERY=online` in the proxy environment and restart the proxy. Connected sessions and pagination always use online discovery. |
+| Request timeouts | Bundled hosts allow 30 seconds per tool call. By default, the proxy allows 29 seconds for a request that needs a new connection, including up to 10 seconds to connect. Calls on an existing connection retain 30 seconds. To change the proxy timeout, set `AFFINITY_MCP_REQUEST_TIMEOUT_MS` to an integer between 100 and 300000 ms and restart the proxy. The default is 30000. Configure host limits separately. |
 
 <details>
 <summary>Updating the plugin</summary>
@@ -204,6 +205,8 @@ Replace `<absolute-plugin-root>` with the absolute installation path; use `--con
 
 The script checks the selected manifest, launch config, and proxy version, runs online tool discovery, and reads the SDK preamble. It does not run document scripts or change documents, settings, or the script panel. A pass confirms that the selected plugin copy reached its configured MCP endpoint, not that your client UI loaded this copy or that the full package is intact.
 
+Your client can list tools even when Affinity is offline. The check forces online discovery and fails if the proxy falls back to the bundled catalog. If tool names, descriptions, or input schemas differ, the check can still pass with `catalogMatchesStatic` set to `false`. Use `online` to get the latest catalog. Older proxies without comparison data return `null` for this field.
+
 If the proxy returns a JSON-RPC error, the script prints the numeric code along with any recognized failure phase and submission status (for example, `phase=connect, outcome=not_submitted` means the proxy could not connect and never sent the call). If reading the SDK preamble returns a tool error, it names the tool and shows a recognized diagnostic when available. It also reports if discovery used the fallback tool list.
 
 </details>
@@ -212,13 +215,13 @@ If the proxy returns a JSON-RPC error, the script prints the numeric code along 
 
 ## Privacy and terms
 
-By default, the plugin communicates only with the local Affinity service. However, any document data, text, and previews returned to your AI client are passed on to the model provider configured in that client. Review our [Privacy Policy](PRIVACY.md) and [Terms of Service](TERMS.md) before use.
+By default, the plugin communicates only with the local Affinity service. However, any document data, text, and previews returned to your AI client are passed on to the model provider configured in that client. Review our [Privacy Policy](PRIVACY.md), [Terms of Service](TERMS.md), and [Security Policy](SECURITY.md) before use.
 
 This is an open-source community project maintained by [Paloexiz](https://github.com/Paloexiz), not an official product of OpenAI, Z.ai, Anthropic, Google, Canva, or Affinity. Report issues via [GitHub Issues](https://github.com/Paloexiz/Affinity-MCP/issues) (public tracker; remove sensitive data before posting).
 
 ## Project structure and credits
 
-Release channels and versioning conventions are documented in the [versioning guide](https://github.com/Paloexiz/Affinity-MCP/blob/d22e790b602b472d53d9434edb432ef91018a19f/docs/versioning.md).
+Versioning, changelog, and release conventions are documented in the [versioning guide](https://github.com/Paloexiz/Affinity-MCP/blob/5bee66251ceb7356b3564d85bf635745fe25c938/docs/versioning.md).
 
 The layout follows [Superpowers](https://github.com/obra/superpowers); ZCode reuses this format through its [plugin compatibility feature](https://zcode.z.ai/en/docs/plugin); the Claude Code integration follows the official [plugin guidelines](https://code.claude.com/docs/en/plugins-reference) and [marketplace specifications](https://code.claude.com/docs/en/plugin-marketplaces); the Google Antigravity integration follows the official [plugin guide](https://antigravity.google/docs/build-plugins).
 

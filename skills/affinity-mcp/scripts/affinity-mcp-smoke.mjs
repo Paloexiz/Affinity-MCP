@@ -4,7 +4,11 @@ import { spawn, execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
-import { parseArgs, promisify } from "node:util";
+import { isDeepStrictEqual, parseArgs, promisify } from "node:util";
+
+function catalogToolFields(tool) {
+  return { description: tool?.description, inputSchema: tool?.inputSchema };
+}
 
 function rpcErrorMessage(error) {
   if (!Number.isInteger(error?.code) || typeof error.message !== "string") return "Invalid JSON-RPC error";
@@ -161,14 +165,15 @@ export async function checkInstalledConnection(root, configuration, timeoutMs = 
     : ["skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs", "scripts/affinity-mcp-proxy.mjs"];
   assert.ok(layouts.some(layout => matchesProxyLayout(proxyPath, pluginRoot, layout)), "Unsupported proxy path");
   const env = { ...process.env };
-  for (const [key, value] of Object.entries(launch.env)) {
+  const setEnv = (key, value) => {
     if (process.platform === "win32") {
       for (const existing of Object.keys(env)) {
         if (existing.toLowerCase() === key.toLowerCase()) delete env[existing];
       }
     }
-    env[key] = expand(value);
-  }
+    env[key] = value;
+  };
+  for (const [key, value] of Object.entries(launch.env)) setEnv(key, expand(value));
   let proxyBytes;
   try { proxyBytes = readFileSync(proxyPath); }
   catch (error) { throw new Error("Cannot read proxy script (" + error.code + ")"); }
@@ -185,6 +190,7 @@ export async function checkInstalledConnection(root, configuration, timeoutMs = 
     throw new Error("Node version probe failed (" + (error.code || "invalid output") + ")");
   }
 
+  setEnv("AFFINITY_MCP_DISCOVERY", "online");
   let stage = "launch", failure, fatalError, cleanupError, closing = false, stderr = "";
   let remainingDiagnosticBytes = 1024 * 1024;
   let buffer = Buffer.alloc(0), remainingBytes = 8 * 1024 * 1024, id = 0;
@@ -257,15 +263,22 @@ export async function checkInstalledConnection(root, configuration, timeoutMs = 
       })]);
     } finally { clearTimeout(timer); }
   };
-  const tools = new Set(), cursors = new Set();
+  const tools = new Map(), cursors = new Set();
+  let duplicateTool = false, catalogMatchesStatic = null;
   try {
     const initialized = await rpc("initialize", {
       protocolVersion: "2025-11-25", capabilities: {},
       clientInfo: { name: "affinity-mcp-smoke", version: "1" },
+      _meta: { "affinity-mcp/compareCatalog": true },
     });
     assert.ok(initialized?.protocolVersion === "2025-11-25" &&
       initialized.serverInfo?.name === manifest.name && initialized.serverInfo?.version === manifest.version,
     "Initialization does not match the selected manifest");
+    const discovery = initialized._meta?.["affinity-mcp/discovery"];
+    const staticTools = initialized._meta?.["affinity-mcp/staticTools"];
+    if (discovery !== undefined || staticTools !== undefined) {
+      assert.ok(discovery === "online", "The configured proxy did not initialize in online discovery mode");
+    }
     child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
     let cursor;
     do {
@@ -273,7 +286,8 @@ export async function checkInstalledConnection(root, configuration, timeoutMs = 
       assert.ok(Array.isArray(page?.tools), "Invalid tools/list result");
       for (const tool of page.tools) {
         assert.ok(typeof tool?.name === "string" && tool.name.length > 0, "Invalid tool name");
-        tools.add(tool.name);
+        if (tools.has(tool.name)) duplicateTool = true;
+        tools.set(tool.name, catalogToolFields(tool));
       }
       cursor = page.nextCursor;
       if (cursor !== undefined) {
@@ -281,6 +295,13 @@ export async function checkInstalledConnection(root, configuration, timeoutMs = 
         cursors.add(cursor);
       }
     } while (cursor !== undefined);
+    if (staticTools !== undefined) {
+      catalogMatchesStatic = false;
+      if (Array.isArray(staticTools) && !duplicateTool) {
+        const catalog = new Map(staticTools.map(tool => [tool?.name, catalogToolFields(tool)]));
+        catalogMatchesStatic = catalog.size === staticTools.length && isDeepStrictEqual(tools, catalog);
+      }
+    }
     assert.ok(tools.has("read_sdk_documentation_topic"), "Online catalog lacks the preamble reader");
     const preamble = await rpc("tools/call", { name: "read_sdk_documentation_topic", arguments: { filename: "preamble" } });
     assert.ok(preamble?.isError === undefined || typeof preamble.isError === "boolean", "Invalid preamble isError flag");
@@ -336,7 +357,7 @@ export async function checkInstalledConnection(root, configuration, timeoutMs = 
   if (failure) throw Object.assign(failure, { stage });
   return {
     status: "PASS", pluginRoot, configuration, pluginVersion: manifest.version,
-    proxySha256, nodeVersion, tools: tools.size, fallback,
+    proxySha256, nodeVersion, tools: tools.size, fallback, catalogMatchesStatic,
     applicationBuild: null, applicationPlatform: null,
   };
 }

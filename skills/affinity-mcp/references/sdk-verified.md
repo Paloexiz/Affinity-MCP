@@ -4,7 +4,7 @@ The cases below are operation-specific records; they are not guarantees for a wh
 
 **Common recipes, recorded environments:** use the same recipe on any operating system that has the required runtime APIs, permissions and object preconditions. The OS in a sample is provenance, not a restriction: do not require an OS match, and do not reject a route only because another system has no recorded test. Actual cross-platform equivalence is not claimed. Verify the current capability and post-state, and split behavior by OS only when an official restriction or a confirmed difference calls for it. Affinity's [official script tutorial](https://www.affinity.studio/help/scripting-tutorial-swap-objects/) presents a single JavaScript example for Mac and Windows, and the [SDK is beta](https://sdk.affinity.studio/), so a shared API is not proof that every implementation behaves the same.
 
-[Builds and evidence](#version-boundaries) · [Node and text edits](#nodes-and-text) · [Insertion](#ordinary-character-insertion) · [Text flow](#linked-text-flow) · [Sizing](#text-tool-choice-and-refit) · [Alignment](#text-alignment-workflow) · [Punctuation](#optical-alignment-and-punctuation) · [Booleans](#basic-boolean-operations) · [Pixels](#bounded-value-objects) · [Brushes](#existing-path-brush-workflow) · [Selection and effects](#selection-and-appearance) · [Lifecycle](#lifecycle-documents-and-export) · [Save and export](#verified-file-and-export-workflow) · [Pages and packages](#extended-file-and-layout-workflow) · [AI](#ai)
+[Builds and evidence](#version-boundaries) · [Node and text edits](#nodes-and-text) · [Text snapshot](#text-snapshot) · [Insertion](#ordinary-character-insertion) · [Text flow](#linked-text-flow) · [Sizing](#text-tool-choice-and-refit) · [Alignment](#text-alignment-workflow) · [Punctuation](#optical-alignment-and-punctuation) · [Booleans](#basic-boolean-operations) · [Pixels](#bounded-value-objects) · [Brushes](#existing-path-brush-workflow) · [Selection and effects](#selection-and-appearance) · [Lifecycle](#lifecycle-documents-and-export) · [Save and export](#verified-file-and-export-workflow) · [Pages and packages](#extended-file-and-layout-workflow) · [AI](#ai)
 
 All document-write examples assume authorization and an in-script check of the independently bound UUID, spread, targets and protected state. Complete the applicable representative sample before expanding a batch. Use the live declarations for the selected recipe and check actual post-state.
 
@@ -25,17 +25,23 @@ A separate **3.3.3.5004 MacOS, 2026-12-02** sample (`app.buildVersion=3`, `Envir
 
 The [multi-page Layout sample](page-geometry.md#verify-one-page-in-a-multi-page-layout-spread) on **3.3.3.5004 MacOS, 2026-12-07** covered page indices and boundaries in two horizontal three-page spreads. Native Trim for an individual page remained unknown.
 
+Separate **3.3.4.5118 MacOS** samples (**2026-12-18**, **2026-12-21**, **2026-12-23**, and **2026-12-24**, `app.buildVersion=4`, `Environment.sdkVersionStr="0.1"`, proxy `0.6.4-dev.1` with control proxy `0.6.3` on 2026-12-18 and 2026-12-21, and proxy `0.7.0-dev.1` on 2026-12-24) recorded [text snapshot getters, variable-font guards and `VariableFontBold { regular, bold }` readback, non-RGB solid colours alongside silent `rgbauf` conversion, `GradientFill`/`NoFill`/`HatchFill` readback, terminator fields, equal-length (`Rate 123` to `Rate 456`), variable-length and two-run cross-run compound replacements in unlinked frames, non-empty `node.enclosures` writes/moves/undo separated from `node.children`, and `brushFillInterface.allDescriptors`](#text-snapshot). `isVariableItalic === true`, `BitmapFill`/`MeshFill`/`DiffusionFill`, spot colours (`Named`/`Registration`), independent visual renders for the 2026-12-24 enclosure, fill/colour, and variable-length/cross-run cases, and linked-frame edits remain untested.
+
 Inspect descriptors and prototype chains. An empty own-property list can hide inherited methods, and a callable entry still needs a behavioral check. The inspected surface lacked derived `fromNodeDefinition` entries and `CommandApi.areEqual`. The `/vectorbrush.js` topic failed to load. Keep missing entries, unverified calls and observed failures distinct.
 
 Reading the preamble as required does not make every preamble or hint claim correct. Prefer the current public wrapper, check the exact native imports and ranges when you need them, and compare the result you asked for with the actual post-state. An `ALWAYS add hint` suggestion does not override the user's authorization. The 3.3 samples used `app.userDesktopPath`. On Collection, `.first` and `.at(0)` worked while `[0]` did not. The absence of a `DocumentApi.getDocumentProperties` entry does not prove that all native property reads are missing. Spread prerequisites vary by command; use [the operation-specific notes](scripting-pitfalls.md#documents-and-spreads), not a blanket switch before every edit.
 
 ## Nodes and text
 
-Before an authorized replacement, independently bind the document UUID, spread, target node, Story, range and protected state. Recheck them in the writing script. Verify a representative sample before expanding a batch. After inventory, read only the write declarations needed for the chosen edit (such as `commands.js` and its native command signatures in `ts/commands.d.ts`), without crawling unrelated modules. Retain text, breaks and runs and check the result against them. Whole-Story or cross-run replacement can lose mixed styles even for identical text. When wording and fit must succeed together, establish the resize route or agree an alternative before the edit.
+Before an authorized replacement, independently bind the document UUID, spread, target node, Story, range and protected state. Recheck them in the writing script. Verify a representative sample before expanding a batch. Retain text, breaks and runs and check the result against them. Whole-Story or cross-run replacement can lose mixed styles even for identical text. When wording and fit must succeed together, establish the resize route or agree an alternative before the edit.
+
+After inventory, [check signatures and applicable constraints](../SKILL.md#when-to-read-another-sdk-topic) for the calls the edit uses. If a hint conflicts with the current wrapper, follow its native import. `commands.js` imports `DocumentCommandApi` and `CompoundCommandBuilderApi` from `affinity:commands`. Both are declared in `ts/commands.d.ts`. Only APIs from `affinity:dom` use `ts/dom/<ApiName>.d.ts`, such as `DocumentApi.executeCommand` in `ts/dom/DocumentApi.d.ts`.
 
 **Preserving a styled terminator when replacing the final digits.** In an unlinked single-frame sample on **2026-12-09, 3.3.3.5004 MacOS**, the final three digits shared one style, but the paragraph terminator had a different height. Ordinary `createSetText` changed that height. Read glyph and paragraph runs through `node.storyRange.end` using their run-end accessors. The visible-text run iterators can omit the terminator.
 
 For an equal-length digit replacement in that final run, when the terminator occupies `[story.length, node.storyRange.end)` and has distinct glyph attributes, prepare both sub-selections on the same node before writing. Use `CompoundCommandBuilder` from `commands.js`: add `createSetText` for the visible range, then `createFormatText` for the terminator with `StoryDelta.createFromGlyphAtts(story.getGlyphAtts(story.length))` from `storydelta.js`. Execute the built command once. Compare the complete run ranges and attributes, frame geometry, overflow and visible text against the baseline and intended edit. The sample passed attribute readback and one undo restored the baseline. No independent visual check was recorded for it. Check the visible layout on the actual task. Other text, linked frames, changes in length or breaks and replacements spanning styles need their own representative check.
+
+**Variable-length and cross-run replacements in an unlinked single frame.** In synthetic **2026-12-24, 3.3.4.5118 MacOS** samples (`480 × 320` px, `96 DPI`, unlinked `FrameTextNode`), plain `createSetText` across a run boundary inherited the starting run's style across the replacement, and growing through the final character overwrote a distinct terminator height. Inside a single `CompoundCommandBuilder`, queuing `createSetText` followed by `createFormatText` commands using the **post-edit** Story coordinates (for each restored run segment and the shifted terminator `[newLength, newLength + 1)`), with cloned pre-edit `GlyphAtts` passed via `StoryDelta.createFromGlyphAtts(...)`, preserved the distinct 1 px terminator across grow (`Rate 123` → `Rate 12345`) and shrink (`Rate 123` → `Rate 12`) edits and preserved both styled runs plus the terminator in a two-run cross-run edit, with `overflow=None` and exact single-step undo back to the baseline. Attribute, run, overflow, and undo readback passed; no independent visual render check was recorded, so inspect visible layout on the actual task. Linked frames, paragraph breaks, and other fonts or builds need their own representative check.
 
 - `AddChildNodesCommandBuilder` inserts nodes and returns them in `command.newNodes`. `Document.addNode()` returns `undefined`, so do not read `.newNodes` from it.
 - `createMoveNodes` with `NodeMoveType.Inside` and `NodeChildType.Main` moves nodes without changing spread bounds. Setting and clearing a selection both work.
@@ -57,6 +63,82 @@ document.executeCommand(DocumentCommand.createSetText(selection, 'Replacement'))
 - Plain replacement does not preserve formatting: in the 2026-10-08 sample on 3.3.0.4850 Win32, a full replacement merged 20px and 12px runs into 20px. When formatting must survive, capture the character and paragraph runs first, then verify the intended edit and range on a sample. The same-length, single-run artistic edit below passed only in its limited case. `canHideOverflow` is a capability getter; neither its value nor a complete Story proves that content is visible or that it was permanently deleted. To detect real overflow state and toggle overflow visibility on a frame, use `textFrameInterface.textFlow.getOverflowInfo()` and `createSetTextFrameHideOverflow` within the bounds recorded in [Text tool choice and refit](#text-tool-choice-and-refit).
 - `Font.all` enumerates the installed fonts, and `StoryDelta.createPostscriptName` with `createFormatText` selects one. Glyph height, character spacing, alignment and indents can be set on live text and read back. A character-spacing value of 2 produces very wide spacing and wrapping; it is not a recipe for two pixels.
 - Historically, `CharGlyph.create(33)`, cloning and readback succeeded, while `createInsertGlyph` failed at construction with `expected GlyphHandle`. The ordinary-character sample below passed; keep the old failure only within its historical scope.
+
+<a id="text-snapshot"></a>
+## Text snapshot for a single frame
+
+This optional read-only example illustrates the [2026-12-09 single-frame case](#nodes-and-text) on 3.3.3.5004 MacOS. That sample established the styled terminator and replacement result. Check the helper on the target build. After independently binding the frame and Story, use it only for an equal-length edit in an unlinked frame. Verify the frame count, range and one-position terminator at the start of the read-only baseline script. Stop if any prerequisite fails.
+
+Reuse the same explicit getters for the baseline and readback. The example captures text, run boundaries through the terminator, selected character and paragraph attributes, frame geometry, scales and overflow. It does not establish complete style equality on its own.
+
+```js
+function textSnapshot(node) {
+  const s = node.story, range = node.storyRange;
+  const flow = node.textFrameInterface.textFlow;
+  const end = range.end, b = node.spreadBaseBox;
+  const id = node.nodeId, text = s.text, length = s.length;
+  if (flow.frameCount !== 1 || range.begin !== 0 ||
+      !Number.isSafeInteger(length) || length < 0 ||
+      !Number.isSafeInteger(end) || end !== length + 1)
+    throw Error('UNSUPPORTED_STORY_RANGE');
+  if (id == null || typeof text !== 'string') throw Error('INVALID_TEXT_OR_ID');
+  const overflow = flow.getOverflowInfo().state.value;
+  if (!Number.isSafeInteger(overflow)) throw Error('INVALID_OVERFLOW_STATE');
+  function numbers(path, values) {
+    const bad = values.findIndex(v => !Number.isFinite(v));
+    if (bad !== -1) throw Error(path + '[' + bad + ']');
+    return values;
+  }
+  function matrix(path, transform) {
+    const values = Array.from(transform.data);
+    if (values.length !== 6) throw Error(path);
+    return numbers(path, values);
+  }
+  function runs(next, read) {
+    const result = [];
+    for (let i = 0; i < end;) {
+      const j = next(i, end);
+      if (!Number.isSafeInteger(j) || j <= i || j > end) throw Error('INVALID_RUN');
+      result.push([i, j, read(i)]);
+      i = j;
+    }
+    return result;
+  }
+  return {
+    id: String(id), text, length, end, overflow,
+    box: numbers('box', [b.x, b.y, b.width, b.height]),
+    transform: matrix('transform', node.localToSpreadTransform),
+    render: matrix('render', node.storyInterface.textRenderScale),
+    ui: matrix('ui', node.storyInterface.textUiScale),
+    glyph: runs((i, limit) => s.getGlyphAttsRunEnd(i, limit), i => {
+      const g = s.getGlyphAtts(i);
+      const font = g.font, postscriptName = font.postscriptName, style = g.styleName;
+      if (typeof postscriptName !== 'string' || typeof style !== 'string') throw Error('glyph names at ' + i);
+      return [postscriptName, ...numbers('glyph metrics at ' + i, [g.height, g.scaleX, g.scaleY,
+        g.characterSpacing, g.baselineAdvance]), style];
+    }),
+    paragraph: runs((i, limit) => s.getParagraphAttsRunEnd(i, limit), i => {
+      const p = s.getParagraphAtts(i), style = p.styleName;
+      if (typeof style !== 'string') throw Error('paragraph style at ' + i);
+      return [...numbers('paragraph metrics at ' + i, [p.alignXType.value, p.leadingType.value,
+        p.relativeLeading, p.absoluteLeading, p.leftIndent, p.rightIndent, p.firstLineIndent]), style];
+    })
+  };
+}
+```
+
+Call `textSnapshot(node)` on the resolved node. Compare the numeric `overflow` with `TextFlowOverflowState.None.value` for a no-overflow check. Validate required fields before JSON serialization. Extend the baseline and readback only for the remaining preservation requirements, including raw breaks, fills, colour, strokes and font variations where applicable. Reuse confirmed getters such as `g.underlineType.value` and `p.spaceAfter`. Resolve only missing fields.
+
+The getter notes below come from **3.3.4.5118 MacOS** samples (**2026-12-18** to **2026-12-24**) and live wrapper declarations. Confirm them on the target build. `isVariableItalic === true`, bitmap/mesh/diffusion fills and spot colours remain untested.
+
+- When preserving font width and weight, capture `{ width: font.width.value, normalizedWidth: font.normalizedWidth, weight: font.weight, normalizedWeight: font.normalizedWeight }` from `g.font`. Only `width` is an enum here. Check each value with `Number.isFinite` before serialization. Zero is valid for normalized metrics.
+- For font variations, check and record each required flag first, and reject any non-boolean value (`typeof flag !== 'boolean'`). Read `font.variableBold` or `font.variableItalic` only when its flag is `true`, and record `null` only on an explicit `false`. An unguarded read can raise `INVALID_OP`. Never enumerate font properties. When `font.isVariableBold === true` (`KefaIII-Bold` sample on 2026-12-24), `font.variableBold` returned a `VariableFontBold` object (`{ regular, bold }`, not a scalar number); `ts/fonts.d.ts` declares `VariableFontItalic { regular, italic }`, untested live because zero installed fonts in that sample environment reported `isVariableItalic === true`.
+- For glyph fills and strokes, use `g.brushFill`, `g.penFill`, `g.transparency`, `g.highlightFill`, `g.underlineFill`, `g.strikeoutFill` and `g.lineStyleDescriptor` where applicable. Skip raw handles when these getters suffice. For ordinary fill reads, stop at `fills.js` if it resolves the required types and nullability. Preserve all applicable fills and strokes on protected objects, including multiple descriptors.
+- For a solid fill's colour, read `const rgba = colour.rgbauf` once and capture `[rgba.r, rgba.g, rgba.b, rgba.alpha]`. Using `rgba.a` can yield `undefined`. Non-RGB colours (`CMYKA8`/`CMYKAf`, `HSLAf`, `IA8`, `LABA16`) preserve their native `colour.type` and `colour.colourSpace` on both `ShapeNode` and `GlyphAtts` (2026-12-24 `RGBA8` document sample), while `colour.rgbauf` silently converts them to float RGBA without throwing. When colour space must be preserved, record `colour.type.value`, `colour.colourSpace.value`, and the space-matching component getters (in the 2026-12-24 sample, `LABA16` input `a=40000` read back as `32767`; `b` and negative clamping were not separately tested). For non-solid fills, `GradientFill` (linear, mixed RGB and CMYK stops, and transform) and `NoFill` round-tripped on both `ShapeNode` and `GlyphAtts`, and `HatchFill` round-tripped on `ShapeNode` (where the application recentered the fill transform to the shape center).
+- Include required break and terminator details in the same baseline. Use `s.getGlyphType(i)` and `s.isParagraphBreak(i)` to distinguish positions. If the check also needs character codes, confirm the getters in `glyphs.js` before the baseline and check `s.getGlyph(i).isCharGlyph` before reading character fields. Keep the full glyph and paragraph run comparison through `node.storyRange.end`.
+- If a required getter throws or returns an unreadable value, report the run range, field path and original error. Stop before writing. Never substitute `null` for a failed read. Check the script output for `Error:` even when `isError` is false.
+
+For a full-format request, cover every applicable attribute on every run, including the terminator. Stop before writing if coverage is uncertain or a required value cannot be read reliably. For linked frames, different ranges or length changes, establish a separate representative check. [Compare the intended change and protected values](scripting-pitfalls.md#compare-snapshots) directly, then check the visible result separately.
 
 <a id="ordinary-character-insertion"></a>
 ### Ordinary character insertion

@@ -1,6 +1,6 @@
 {
   "name": "affinity-mcp",
-  "version": "0.6.3",
+  "version": "0.7.0",
   "description": "Connect to Affinity by Canva (Photo, Designer, Publisher) over local MCP for SDK scripting, typography, layout, exports, and document previews.",
   "author": {
     "name": "Paloexiz",

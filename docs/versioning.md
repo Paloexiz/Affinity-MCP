@@ -54,7 +54,7 @@ Codex、Claude Code 与 ZCode 默认从 `main` 分支安装插件。因此 `main
 仓库统一只维护两份日志：[CHANGELOG.md](../CHANGELOG.md)（英文）与 [CHANGELOG.zh-cn.md](../CHANGELOG.zh-cn.md)（简体中文），遵循 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/)：
 
 - **日常开发 PR**：将随版交付给用户的变化追加到顶部 `## Unreleased` / `## 未发布` 下，分类使用三级标题 `Added` / `Changed` / `Fixed` / `Deprecated` / `Removed` / `Security`（对应“新增、变更、修复、废弃、移除、安全”），按该顺序排列并跳过空分类。纯维护、测试、CI 或内部文档调整不入日志。
-- **正式发布 PR**：去掉 `## Unreleased` / `## 未发布`，整理为 `## X.Y.Z - YYYY-MM-DD`（中英文一致，不含 `v` 前缀）。`0.6.3` 及更早的历史条目保留原有 `## YYYY-MM-DD` / `### X.Y.Z` / `#### <Category>` 格式，不回改历史事实、日期或已发布 Release。
+- **正式发布 PR**：去掉 `## Unreleased` / `## 未发布`，整理为 `## X.Y.Z - YYYY-MM-DD`（中英文一致，不含 `v` 前缀），分类统一使用三级标题 `### <Category>`，不回改历史事实、日期或已发布 Release 正文。
 - **无用户可见变化**：仅在发布版本确无用户可见变化时，在版本下独立写 `No user-visible changes.` / `无用户可见变更。`，不与分类混用。
 - **写作口径**：面向升级用户，每条通常 1–2 句，交代可见行为、适用条件或重要限制；不搬运内部实验样本细节、Skill 操作步骤或实现流水。变更时按需简明对比前后差异，双语语义与限制须对齐。
 

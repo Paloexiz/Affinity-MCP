@@ -32,8 +32,8 @@ function baseFiles(version, { enChangelog, zhChangelog } = {}) {
       `const PROXY_VERSION = "${version}";\n` +
       `const a = { clientInfo: { name: "affinity-mcp-proxy", version: PROXY_VERSION } };\n` +
       `const b = { serverInfo: { name: "affinity-mcp", version: PROXY_VERSION } };\n`,
-    "CHANGELOG.md": enChangelog ?? "# Affinity MCP Changelog\n\n## Unreleased\n\n### Changed\n\n- Pending change.\n\n## 2026-12-15\n\n### 0.6.3\n\n#### Changed\n\n- Released item.\n",
-    "CHANGELOG.zh-cn.md": zhChangelog ?? "# Affinity MCP 更新日志\n\n## 未发布\n\n### 变更\n\n- 待发布变更。\n\n## 2026-12-15\n\n### 0.6.3\n\n#### 变更\n\n- 已发布条目。\n",
+    "CHANGELOG.md": enChangelog ?? "# Affinity MCP Changelog\n\n## Unreleased\n\n### Changed\n\n- Pending change.\n\n## 0.6.3 - 2026-12-15\n\n### Changed\n\n- Released item.\n",
+    "CHANGELOG.zh-cn.md": zhChangelog ?? "# Affinity MCP 更新日志\n\n## 未发布\n\n### 变更\n\n- 待发布变更。\n\n## 0.6.3 - 2026-12-15\n\n### 变更\n\n- 已发布条目。\n",
   };
 }
 
@@ -50,8 +50,8 @@ test("current repository passes static development version check and extracts re
   assert.equal(result.channel, "development");
 
   const notes = execFileSync(process.execPath, [cli, "--root", repo, "--extract-notes", "0.6.3"], { encoding: "utf8" }).trim();
-  assert.match(notes, /^#### Changed\n\n- Updated plugin listing descriptions/);
-  assert.doesNotMatch(notes, /### 0\.6\.2/);
+  assert.match(notes, /^### Changed\n\n- Updated plugin listing descriptions/);
+  assert.doesNotMatch(notes, /## 0\.6\.2/);
 });
 
 test("parseVersion validates strict stable and SemVer development formats", () => {
@@ -95,8 +95,8 @@ test("setVersion updates all five version sources and preserves marketplace meta
 });
 
 test("supports standard Keep a Changelog releases and rejects invalid structures", t => {
-  const standardEn = "# Affinity MCP Changelog\n\n## 0.7.0 - 2026-12-25\n\n### Added\n\n- New thing.\n\n### Fixed\n\n- Fix thing.\n\n## 2026-12-15\n\n### 0.6.3\n\n#### Changed\n\n- Old thing.\n";
-  const standardZh = "# Affinity MCP 更新日志\n\n## 0.7.0 - 2026-12-25\n\n### 新增\n\n- 新功能。\n\n### 修复\n\n- 修复项。\n\n## 2026-12-15\n\n### 0.6.3\n\n#### 变更\n\n- 旧条目。\n";
+  const standardEn = "# Affinity MCP Changelog\n\n## 0.7.0 - 2026-12-25\n\n### Added\n\n- New thing.\n\n### Fixed\n\n- Fix thing.\n\n## 0.6.3 - 2026-12-15\n\n### Changed\n\n- Old thing.\n";
+  const standardZh = "# Affinity MCP 更新日志\n\n## 0.7.0 - 2026-12-25\n\n### 新增\n\n- 新功能。\n\n### 修复\n\n- 修复项。\n\n## 0.6.3 - 2026-12-15\n\n### 变更\n\n- 旧条目。\n";
   const root = fixture(t, baseFiles("0.7.0", { enChangelog: standardEn, zhChangelog: standardZh }));
   assert.equal(checkRepository(root, { channel: "stable" }).version, "0.7.0");
   assert.equal(extractReleaseNotes(standardEn, "0.7.0"), "### Added\n\n- New thing.\n\n### Fixed\n\n- Fix thing.");
@@ -118,6 +118,7 @@ test("supports standard Keep a Changelog releases and rejects invalid structures
     [standardEn.replace("- New thing.", "- <h3>0.9.0</h3>"), standardZh.replace("- 新功能。", "- <h3>0.9.0</h3>"), /HTML headings/],
     [standardEn.replace("- New thing.", "- Item.\n\n  ### 0.9.0"), standardZh.replace("- 新功能。", "- 项目。\n\n  ### 0.9.0"), /nested/],
     [standardEn.replace("0.6.3", "0.7.0"), standardZh.replace("0.6.3", "0.7.0"), /Duplicate CHANGELOG version/],
+    [standardEn.replace("## 0.6.3 - 2026-12-15\n\n### Changed", "## 2026-12-15\n\n### 0.6.3\n\n#### Changed"), standardZh.replace("## 0.6.3 - 2026-12-15\n\n### 变更", "## 2026-12-15\n\n### 0.6.3\n\n#### 变更"), /Unexpected CHANGELOG heading/],
   ]) {
     write(root, { "CHANGELOG.md": en, "CHANGELOG.zh-cn.md": zh });
     assert.throws(() => checkRepository(root, { channel: "stable" }), expected);

@@ -119,10 +119,8 @@ function createHeadingTextRenderer() {
 
 function parseReleaseHeading(token, renderer) {
   const title = Parser.parseInline(token.tokens, { renderer }).trim();
-  const bareDate = /^\d{4}-\d{2}-\d{2}$/.test(title);
   const standardMatch = /^(?:\[\s*)?(v?)(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(?:\s*\])?\s+-\s+(\d{4}-\d{2}-\d{2})$/i.exec(title);
-  const versionOnlyMatch = /^(?:\[\s*)?(v?)(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(?:\s*\])?$/i.exec(title);
-  return { title, bareDate, standardMatch, versionOnlyMatch };
+  return { title, standardMatch };
 }
 
 function parseChangelog(text, language) {
@@ -136,7 +134,6 @@ function parseChangelog(text, language) {
   let unreleased = null;
   let active = null;
   let activeCategory = null;
-  let groupDate = null;
   let seenGroup = false;
   let hasHtml = false;
   let offset = 0;
@@ -179,12 +176,12 @@ function parseChangelog(text, language) {
       return;
     }
     if (token.type !== "heading") return;
-    const { title, bareDate, standardMatch, versionOnlyMatch } = parseReleaseHeading(token, renderer);
+    const { title, standardMatch } = parseReleaseHeading(token, renderer);
     const isUnreleased = UNRELEASED_TITLES.has(title);
     if (!topLevel.has(token)) fail("A CHANGELOG heading cannot be nested in another block.");
-    if (standardMatch?.[1] || versionOnlyMatch?.[1]) fail("Use a CHANGELOG version heading without a v prefix.");
-    if ((isUnreleased || bareDate) && token.depth !== 2) {
-      fail("A CHANGELOG date or Unreleased heading must be a top-level heading.");
+    if (standardMatch?.[1]) fail("Use a CHANGELOG version heading without a v prefix.");
+    if ((isUnreleased || standardMatch) && token.depth !== 2) {
+      fail("A CHANGELOG version or Unreleased heading must be a top-level heading.");
     }
   });
 
@@ -200,15 +197,13 @@ function parseChangelog(text, language) {
     if (token.type === "heading") {
       if (token.depth === 1) {
         finalizeSection();
-        groupDate = null;
         continue;
       }
-      const { title, bareDate, standardMatch, versionOnlyMatch } = parseReleaseHeading(token, renderer);
+      const { title, standardMatch } = parseReleaseHeading(token, renderer);
       const isUnreleased = UNRELEASED_TITLES.has(title);
 
       if (token.depth === 2) {
         finalizeSection();
-        groupDate = null;
         if (isUnreleased) {
           if (unreleased) fail("CHANGELOG permits at most one Unreleased section.");
           if (seenGroup) fail("The Unreleased section must come first.");
@@ -220,18 +215,12 @@ function parseChangelog(text, language) {
           seenGroup = true;
           continue;
         }
-        if (bareDate) {
-          if (!validDate(title)) fail(`Invalid CHANGELOG date: ${title}.`);
-          groupDate = title;
-          seenGroup = true;
-          continue;
-        }
         if (standardMatch) {
           const version = standardMatch[2];
           const date = standardMatch[3];
           if (!validDate(date)) fail(`Invalid CHANGELOG date: ${date}.`);
           parseVersion(version, "stable");
-          active = { kind: "release", style: "standard", version, date, bodyStart: offset, endDepth: 2, categories: [], noChange: false };
+          active = { kind: "release", version, date, bodyStart: offset, categories: [], noChange: false };
           releases.push(active);
           seenGroup = true;
           continue;
@@ -240,24 +229,11 @@ function parseChangelog(text, language) {
       }
 
       if (token.depth === 3) {
-        if (groupDate && versionOnlyMatch) {
-          finalizeSection();
-          const version = versionOnlyMatch[2];
-          parseVersion(version, "stable");
-          active = { kind: "release", style: "grouped", version, date: groupDate, bodyStart: offset, endDepth: 3, categories: [], noChange: false };
-          releases.push(active);
-          continue;
-        }
-        if (active && (active.kind === "unreleased" || active.style === "standard")) {
+        if (active) {
           openCategory(token);
           continue;
         }
         fail(`Unexpected CHANGELOG heading: ### ${title}.`);
-      }
-
-      if (token.depth === 4 && active?.style === "grouped") {
-        openCategory(token);
-        continue;
       }
 
       fail(`Unexpected CHANGELOG heading level ${token.depth}.`);
@@ -286,7 +262,7 @@ function parseChangelog(text, language) {
     cursor += token.raw.length;
   }
   for (const release of releases) {
-    const next = headingOffsets.find(h => h.start >= release.bodyStart && h.depth <= release.endDepth);
+    const next = headingOffsets.find(h => h.start >= release.bodyStart && h.depth <= 2);
     release.body = normalized.slice(release.bodyStart, next ? next.start : normalized.length).trim();
   }
 
@@ -301,8 +277,8 @@ function parseChangelog(text, language) {
 function structureOf(parsed) {
   return {
     unreleased: parsed.unreleased ? { categories: parsed.unreleased.categories } : null,
-    releases: parsed.releases.map(({ version, date, style, categories, noChange }) => ({
-      version, date, style, categories, noChange,
+    releases: parsed.releases.map(({ version, date, categories, noChange }) => ({
+      version, date, categories, noChange,
     })),
   };
 }

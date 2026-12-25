@@ -2,7 +2,11 @@
 
 English | [简体中文](CHANGELOG.zh-cn.md)
 
-## Unreleased
+## 0.7.0 - 2026-12-25
+
+### Added
+
+- Added `SECURITY.md` documenting private vulnerability reporting and the local proxy and Affinity permission security boundaries, with links from both READMEs.
 
 ### Changed
 
@@ -20,17 +24,15 @@ English | [简体中文](CHANGELOG.zh-cn.md)
 - Fixed separate connection and request timers that could outlast the host deadline. By default, any request that needs a new connection budgets up to 10 seconds for connection setup within 29 seconds total.
 - Fixed cancelled handshakes and online tool-list requests continuing to occupy the session or return responses. The proxy now aborts a handshake when the last waiting request is cancelled, suppresses responses and fallbacks for cancelled online `tools/list` requests, and rejects duplicate IDs for active online `tools/list` requests with `-32600` (matching waiting `tools/call` requests).
 
-## 2026-12-15
+## 0.6.3 - 2026-12-15
 
-### 0.6.3
-
-#### Changed
+### Changed
 
 - Updated plugin listing descriptions and search keywords across the Codex, Claude Code, ZCode, and Google Antigravity manifests to name Affinity by Canva (Photo, Designer, Publisher) and cover SDK scripting, typography, layout, exports, and document previews.
 
-### 0.6.2
+## 0.6.2 - 2026-12-15
 
-#### Changed
+### Changed
 
 - On each new upstream Affinity connection (including read-only inventory), the proxy instructions and bundled Skill require reading the SDK preamble and only the affected topics needed for the current script, checking native parameter ranges before constrained calls or struct writes. The bundled Skill defers write declarations until after inventory, routes single-object transforms, batches, geometry, renders, and exports directly, and confirms selection membership before selection renders or node-selection exports.
 - When a text replacement reaches the last visible character of a story, the bundled Skill captures glyph and paragraph formatting runs through the end of the story (including any trailing terminator) in the pre-write baseline and compares them after writing (including in any independent readback). For equal-length digit replacements in the final run of an unlinked single text frame, it also covers preserving a differently styled paragraph terminator within the same compound edit (attribute and undo readback verified; visual verification is still required per task).
@@ -38,29 +40,25 @@ English | [简体中文](CHANGELOG.zh-cn.md)
 - The proxy replaces periodic polling for the SSE endpoint with an event-driven wait (keeping the 5-second timeout limit), starting upstream initialization as soon as a valid endpoint arrives.
 - After an uncertain write (unknown outcome, empty or truncated output, or error text returned without an error flag), the proxy instructions and bundled Skill require restoring connection prerequisites and target identity, comparing actual state with the original baseline and intended result, and never replaying writes blindly. The bundled Skill also covers re-identifying a reopened document by its persistent identity (when available) alongside recorded spread, parent-chain, target, and protected state.
 
-## 2026-12-14
+## 0.6.1 - 2026-12-14
 
-### 0.6.1
-
-#### Changed
+### Changed
 
 - For multi-page Layout spreads, the bundled Skill now distinguishes spread-relative and document-wide page indices and limits boundary estimates to contiguous, horizontally arranged rectangular pages, using known dimensions or a fold template as a cross-check. It reports measured content insets separately and marks native trim, margins, or bleed as unknown wherever a reading cannot be tied to the target page.
 
-#### Fixed
+### Fixed
 
 - Fixed the connection checker reporting a pass when the SDK preamble included an image block with missing or incorrectly typed data or MIME type.
 
-## 2026-12-07
+## 0.6.0 - 2026-12-07
 
-### 0.6.0
-
-#### Added
+### Added
 
 - Added native Google Antigravity plugin support as **Community Tools for Affinity by Canva**, supporting workspace or global installation and `--config antigravity` smoke checks, with the bundled config setting 30-second host limits for connection plus initial discovery and per tool call.
 - Added a text and typography guide (`text-and-typography.md`) to the bundled Skill, along with recipes for shrinking an unlinked, unrotated, unsheared, fixed-width single text frame to a known height, checking a proposed bottom edge, reading overflow state, and toggling `hideOverflow` (accepting a candidate height only when baseline and resized overflow states read back as `None`; no verified general automatic-height command is available).
 - Added visual alignment guidance to the bundled Skill covering vertical digit alignment when unit letters have descenders (visual assessment only when fixed frames or native table cells lack a verified move route), optical centering for asymmetric shapes and icons, and choosing the first line or whole label for icons beside multiline text.
 
-#### Changed
+### Changed
 
 - Unified the per-call timeout across Codex, Claude Code, and ZCode to 30 seconds (previously 60 seconds on ZCode and unset on Codex and Claude Code), with separate 30-second limits for ZCode connection and initial discovery; the proxy also strips upstream `_meta.timeoutMs` overrides during online tool discovery.
 - Updated the bundled Skill's guidance after creating or editing text (previously a single combined container-constraint check) to classify width and height separately and report wording and formatting, visible layout and overflow, and dimension fit independently, allowing wording-only edits at the original frame size when dimensions are fixed or no reliable target size or verified resize route is available.
@@ -68,7 +66,7 @@ English | [简体中文](CHANGELOG.zh-cn.md)
 - Clarified in both READMEs and the bundled Skill that a passing connection check verifies only the selected copy's manifest, launch configuration, proxy version, online discovery, and SDK preamble, not full package completeness or file integrity.
 - Shortened the Codex plugin subtitle and darkened its green accent for better contrast on white.
 
-#### Fixed
+### Fixed
 
 - Fixed tool calls still being sent if cancelled while waiting for a connection, or both calls proceeding when a request ID was reused before connection; the proxy now suppresses cancelled pending calls (already submitted calls may still run) and rejects duplicate request IDs while waiting for a connection with `-32600`.
 - Fixed discovery and relative-endpoint path resolution for base URLs with a path prefix or trailing slash, and accepting empty endpoints; the proxy now resolves both against the configured base directory and rejects empty endpoints before sending requests.
@@ -77,17 +75,15 @@ English | [简体中文](CHANGELOG.zh-cn.md)
 - Fixed the connection checker accepting unlaunchable proxy paths, passing malformed SDK preamble responses, and retaining unbounded proxy stderr; it now enforces host-specific script path and working-directory rules, rejects malformed content blocks and non-boolean `isError` values, and fails above 1 MiB of raw stderr while draining remaining output.
 - Fixed abnormal exits, extra lines, or incomplete output after a valid preamble being reported as tool-call failures, and diagnostic context being dropped on failure; the checker now classifies those outcomes as cleanup failures and preserves failure phase, submission outcome, preamble tool errors, and fallback-discovery warnings.
 
-## 2026-10-27
+## 0.5.4 - 2026-10-27
 
-### 0.5.4
-
-#### Added
+### Added
 
 - Added bundled Skill recipes with documented sample limits for basic rectangle Booleans (union, subtract, intersect, XOR), ordinary character insertion, detached values and RGBA8 pixel readback, synchronous PNG/JPEG/SVG/PDF/WebP and asynchronous PNG exports of the current spread (without Bleed), and synchronous native save-as and reopen plus asynchronous native save-as, overwrite, and reopen of task-owned files.
 - Added bundled Skill recipes with documented limits for three-frame linked text across spreads, known-height frame resizing (without automatic height calculation), two-page whole-document and selected-page PDF export, transparent mixed Chinese/Latin text export (including explicit native `Size` and current-page async PNG), and `PackageResourcesPolicy.None` async packaging without external links (retaining the live path and dirty flag, so saving the current project still requires a separate save).
 - Added a bundled Skill recipe for reusing an existing `PathBrush` (apply a preset to a source curve in the UI, then clone, adjust width, and apply via single-field line-style masks); in tests, `PathBrush.createDefault()` and `RasterBrush.createDefault()` both threw errors, and no other route to obtain a `RasterBrush` instance was found in the inspected SDK interfaces.
 
-#### Changed
+### Changed
 
 - Reorganized both READMEs around quick start, usage notes, and common questions, and clarified in the bundled Skill that recipes apply across operating systems whenever runtime APIs and preconditions match, with recorded OS labels serving as provenance rather than an allowlist.
 - Updated the bundled Privacy Policy to state that AI clients typically send tool-returned document text, script outputs, and canvas previews to the chosen model provider, where they may be logged or retained depending on the client's and provider's terms and account settings.
@@ -98,112 +94,98 @@ English | [简体中文](CHANGELOG.zh-cn.md)
 - Updated the bundled Skill's export guidance to require reading back native Bleed settings and checking actual output dimensions or PDF boxes whenever complete Bleed is required, as default areas (`CurrentSpread`) and print presets can omit outer Bleed and no general include-Bleed option is verified.
 - Updated the bundled Skill's packaging guidance for linked images: in a separate `PackageResourcesPolicy.IncludeImages` sample, reopening a package offline after the linked source image became unavailable kept text, geometry, and metadata intact without error while degrading the exported image region; verify original files and an offline render before portable delivery, and do not delete source files in use.
 
-#### Fixed
+### Fixed
 
 - Corrected outdated bundled Skill references on ordinary character insertion and async PNG export using passing bounded 3.3.1.4940 MacOS samples for character insertion and `promises.export` async PNG on the current spread and page (clarifying older SDK hints claiming all Mac async PNG exports fail with `NO_ENVIRONMENT`), while retaining `FileSystemPromises.copyFile` failure and two `ExportScale` factory counterexamples.
 - Corrected obsolete `VectorBrush` and `lineStyle.vectorBrush` references in the bundled Skill to `PathBrush` and `lineStyle.pathBrush` (on 3.3.1.4940 MacOS, the former was undefined and `/vectorbrush.js` failed to load), while noting that `PathBrush.createDefault()` and `RasterBrush.createDefault()` both threw `not yet implemented in C++ API` and no other `RasterBrush` route was found in the inspected SDK interfaces.
 
-## 2026-10-20
+## 0.5.3 - 2026-10-20
 
-### 0.5.3
-
-#### Changed
+### Changed
 
 - Updated the bundled Skill's text tool guidance to choose between Frame Text and Artistic Text based on paragraph, wrapping, container, and alignment constraints instead of defaulting to Artistic Text.
 - Expanded the bundled Skill's alignment guidance to distinguish Chinese body visual alignment from full-glyph-bounds centering, noting verified SDK switching of optical alignment modes (`None`, `Manual`, `Font`) on single-line samples and no inspected SDK entry point for custom punctuation hanging rules.
 
-### 0.5.2
+## 0.5.2 - 2026-10-20
 
 No user-visible changes.
 
-### 0.5.1
+## 0.5.1 - 2026-10-20
 
-#### Fixed
+### Fixed
 
 - Removed seven development SDK evidence files (five verification images and two geometry fixtures) accidentally included in the 0.5.0 release package.
 
-### 0.5.0
+## 0.5.0 - 2026-10-20
 
-#### Added
+### Added
 
 - Added a bundled local inspection helper (`inspection-preview.mjs`) and Skill guide that generate a standalone SVG inspection preview showing Bleed, Trim, and enabled Margin outlines over a transparency checkerboard from a complete-Bleed PNG and matching geometry JSON, without modifying the Affinity document or proxy.
 - Added bilingual changelogs (`CHANGELOG.md` and `CHANGELOG.zh-cn.md`) with links from both READMEs.
 
-#### Changed
+### Changed
 
 - Reorganized the bundled Skill entry by session path, added execution-efficiency and undo-boundary guidance, and added a conditional single-call complete PNG preview recipe for covered small synthetic samples (requiring authorized Desktop file access, host native image forwarding, and a verified complete selection when outer Bleed is needed).
 - Added preflight checks for Bleed, enabled Margin, essential-content safety, and full-bleed background coverage to the bundled Skill guidance for posters, flyers, covers, new layouts, and redesigns.
 
-## 2026-10-16
+## 0.4.3 - 2026-10-16
 
-### 0.4.3
-
-#### Added
+### Added
 
 - Add bilingual Privacy Policy and Terms of Service in English and Simplified Chinese, with links in installation guides and plugin listings.
 
-### 0.4.2
+## 0.4.2 - 2026-10-16
 
 No user-visible changes.
 
-## 2026-10-15
+## 0.4.1 - 2026-10-15
 
-### 0.4.1
-
-#### Changed
+### Changed
 
 - Both READMEs now link to the versioning guide for channel numbering and changelog conventions.
 
-## 2026-10-13
+## 0.4.0 - 2026-10-13
 
-### 0.4.0
-
-#### Changed
+### Changed
 
 - Moved the bundled proxy and connection checker from top-level `scripts/` to `skills/affinity-mcp/scripts/` (run `node skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs` with the same arguments for manual checks; registering MCP still requires installing the complete plugin).
 - Excluded internal development docs, hooks, tests, and developer tools from the release package.
 
-#### Fixed
+### Fixed
 
 - Fixed the proxy ignoring bare `event` or `data` lines without a colon in SSE streams; bare `event` now resets the event type and bare `data` appends a newline.
 
-## 2026-10-12
+## 0.3.0 - 2026-10-12
 
-### 0.3.0
-
-#### Added
+### Added
 
 - Added a connection check script (`affinity-mcp-smoke.mjs`) for a selected plugin installation to verify launch config, manifest/proxy version parity, online `tools/list` pagination (failing on offline fallback), SDK preamble readback, and clean proxy exit.
 
-#### Fixed
+### Fixed
 
 - Fixed unvalidated client inputs and empty-`cursor` fallback on `tools/list`: the proxy now validates JSON-RPC IDs, object `params`, `tools/list` and `tools/call` arguments, and standalone `Content-Length` headers locally before connecting (preventing `c`/`C`-prefixed non-header inputs from triggering legacy framing), and fails without falling back when a `tools/list` call provides `cursor` (including `""`).
 - Fixed unvalidated upstream handshakes and unanswered upstream requests: the proxy now validates upstream `initialize` fields, protocol version match, and JSON-RPC shapes, and replies to upstream requests such as `ping` (closing the connection and rejecting waiting calls if reply delivery fails).
 - Fixed LF-only SSE parsing: the proxy now handles bare CR and split CRLF SSE line endings.
 
-## 2026-10-09
+## 0.2.0 - 2026-10-09
 
-### 0.2.0
-
-#### Added
+### Added
 
 - Added `AFFINITY_MCP_REQUEST_TIMEOUT_MS` to configure upstream request and POST timeouts (100–300000 ms, default 30000 ms; invalid values exit at startup).
 - Added structured JSON-RPC error diagnostics identifying failure `phase` (`connect`, `endpoint`, `post`, `response`, `sse`, `upstream`) and submission `outcome` (`not_submitted` vs. `unknown` for attempted `tools/call` requests).
 
-#### Changed
+### Changed
 
 - Updated the bundled Skill with guidance for text tool selection, multiline paragraph centering and glyph-bounds alignment (from bounded 3.3.0.4850 Win32 samples), and pre-batch scope, parent-coordinate, and representative sample checks, updating boundaries for synchronous close of unsaved task-owned documents and plain text replacement on that build.
 - Updated the bundled Skill's session guidance to reuse confirmed SDK docs during an unchanged connection and build, and added structured session recovery with mandatory in-script document UUID verification before modifying existing documents.
 
-#### Fixed
+### Fixed
 
 - Fixed client `initialize` echoing arbitrary unvalidated `protocolVersion` values and non-`connect` errors appending the startup hint: `initialize` now requires a string `protocolVersion` and returns the proxy's supported version (`2025-11-25`), and only `connect` failures show the startup hint.
 - Fixed missed SSE failures during endpoint wait or initialization and POST/SSE completion races: endpoint wait and initialization now abort on stream errors, each request settles on the first terminal POST/SSE event without duplicate responses, and `post` and `response` timeouts are separated.
 
-## 2026-09-15
+## 0.1.0 - 2026-09-15
 
-### 0.1.0
-
-#### Added
+### Added
 
 - Initial release for Codex, ZCode, and Claude Code, including the local Node.js MCP proxy for connecting to Affinity by Canva's local MCP server (forwarding SDK documentation, script execution, spread and selection previews, script library, and hint tools) and the bundled Affinity Skill and references.

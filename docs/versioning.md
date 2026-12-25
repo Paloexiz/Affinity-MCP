@@ -54,7 +54,7 @@ Codex、Claude Code 与 ZCode 默认从 `main` 分支安装插件。因此 `main
 仓库统一只维护两份日志：[CHANGELOG.md](../CHANGELOG.md)（英文）与 [CHANGELOG.zh-cn.md](../CHANGELOG.zh-cn.md)（简体中文），遵循 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/)：
 
 - **日常开发 PR**：将随版交付给用户的变化追加到顶部 `## Unreleased` / `## 未发布` 下，分类使用三级标题 `Added` / `Changed` / `Fixed` / `Deprecated` / `Removed` / `Security`（对应“新增、变更、修复、废弃、移除、安全”），按该顺序排列并跳过空分类。纯维护、测试、CI 或内部文档调整不入日志。
-- **正式发布 PR**：去掉 `## Unreleased` / `## 未发布`，整理为 `## X.Y.Z - YYYY-MM-DD`（中英文一致，不含 `v` 前缀）。`0.6.3` 及更早的历史条目保留原有 `## YYYY-MM-DD` / `### X.Y.Z` / `#### <Category>` 格式，不回改历史事实、日期或已发布 Release。
+- **正式发布 PR**：去掉 `## Unreleased` / `## 未发布`，整理为 `## X.Y.Z - YYYY-MM-DD`（中英文一致，不含 `v` 前缀），分类统一使用三级标题 `### <Category>`，不回改历史事实、日期或已发布 Release 正文。
 - **无用户可见变化**：仅在发布版本确无用户可见变化时，在版本下独立写 `No user-visible changes.` / `无用户可见变更。`，不与分类混用。
 - **写作口径**：面向升级用户，每条通常 1–2 句，交代可见行为、适用条件或重要限制；不搬运内部实验样本细节、Skill 操作步骤或实现流水。变更时按需简明对比前后差异，双语语义与限制须对齐。
 
@@ -66,6 +66,6 @@ Codex、Claude Code 与 ZCode 默认从 `main` 分支安装插件。因此 `main
 1. **在 `develop` 准备发版 PR**：从最新的 `develop` 切出 `release/vX.Y.Z`，运行 `npm run version:set -- --version X.Y.Z`，把 `CHANGELOG.md` 和 `CHANGELOG.zh-cn.md` 的 `## Unreleased` / `## 未发布` 提升为 `## X.Y.Z - YYYY-MM-DD`，运行 `npm run check:version:stable && npm run check && npm test`。提交并向 `develop` 发起英文 PR，CI 通过后采用 `Rebase and merge` 或 `Squash and merge` 合并，并读回合并后的 `SOURCE_COMMIT`。
 2. **导出生产树并向 `main` 提同步 PR**：
    - 常规发版：在 GitHub Actions 触发 `Release` 工作流（`workflow_dispatch`，`source_ref` 填 `develop` 或 `SOURCE_COMMIT`）。工作流会自动校验并导出生产树，创建或更新 `release/main-vX.Y.Z -> main` PR。由 `GITHUB_TOKEN` 创建的 PR 若处于待审批状态，在 PR 页面点击批准运行 `Main CI`（`Validate production tree`）。
-   - 首次引导（若 `release.yml` 尚未存在于默认分支 `main`）：在 `SOURCE_COMMIT` 的干净 checkout 上运行 `npm run export:production -- --commit <SOURCE_COMMIT> --output <new-dir>`，将导出文件同步到基于 `origin/main` 的 `release/main-vX.Y.Z` 分支并手动发起 PR。
+   - 手动导出（首次引导或本次改动触及 `.github/workflows/main-ci.yml` / `release.yml` 时；GitHub 默认 `GITHUB_TOKEN` 不能推送工作流文件变更）：在 `SOURCE_COMMIT` 的干净 checkout 上运行 `npm run export:production -- --commit <SOURCE_COMMIT> --output <new-dir>`，将导出文件同步到基于 `origin/main` 的 `release/main-vX.Y.Z` 分支，提交正文附带 `Source: <SOURCE_COMMIT>` 后推送并手动发起 PR。
 3. **合并 `main` 并自动发布**：确认 `Validate production tree` 通过后合并 `main` PR。`release.yml` 监听 `push` 到 `main`，自动校验稳定版本、从英文 `CHANGELOG.md` 提取该版本正文（`node dev-tools/scripts/check-version.mjs --root prod --extract-notes "$VERSION"`），在 `vX.Y.Z` 尚不存在时创建标签与 GitHub Release（绑定本次合并提交 `GITHUB_SHA`）。
 4. **异常处理**：合并进 `main` 之前发现问题，直接在发版分支修正或关闭 PR；已经合并并对外发布后发现问题，统一 roll-forward 发布下一个补丁版本 `X.Y.(Z+1)`，不回改已发布 tag 或 Release。

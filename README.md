@@ -215,13 +215,13 @@ If the proxy returns a JSON-RPC error, the script prints the numeric code along 
 
 ## Privacy and terms
 
-By default, the plugin communicates only with the local Affinity service. However, any document data, text, and previews returned to your AI client are passed on to the model provider configured in that client. Review our [Privacy Policy](PRIVACY.md) and [Terms of Service](TERMS.md) before use.
+By default, the plugin communicates only with the local Affinity service. However, any document data, text, and previews returned to your AI client are passed on to the model provider configured in that client. Review our [Privacy Policy](PRIVACY.md), [Terms of Service](TERMS.md), and [Security Policy](SECURITY.md) before use.
 
 This is an open-source community project maintained by [Paloexiz](https://github.com/Paloexiz), not an official product of OpenAI, Z.ai, Anthropic, Google, Canva, or Affinity. Report issues via [GitHub Issues](https://github.com/Paloexiz/Affinity-MCP/issues) (public tracker; remove sensitive data before posting).
 
 ## Project structure and credits
 
-Release channels and versioning conventions are documented in the [versioning guide](docs/versioning.md).
+Versioning, changelog, and release conventions are documented in the [versioning guide](docs/versioning.md).
 
 The layout follows [Superpowers](https://github.com/obra/superpowers); ZCode reuses this format through its [plugin compatibility feature](https://zcode.z.ai/en/docs/plugin); the Claude Code integration follows the official [plugin guidelines](https://code.claude.com/docs/en/plugins-reference) and [marketplace specifications](https://code.claude.com/docs/en/plugin-marketplaces); the Google Antigravity integration follows the official [plugin guide](https://antigravity.google/docs/build-plugins).
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 const CLIENT_PROTOCOL_VERSION = "2025-11-25";
-const PROXY_VERSION = "0.7.0-dev.2";
+const PROXY_VERSION = "0.7.0";
 const AFFINITY_BASE_URL = process.env.AFFINITY_MCP_BASE_URL || "http://localhost:6767";
 const AFFINITY_PROTOCOL_VERSION =
   process.env.AFFINITY_MCP_PROTOCOL_VERSION || "2025-11-25";

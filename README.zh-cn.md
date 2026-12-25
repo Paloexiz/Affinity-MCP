@@ -27,12 +27,12 @@ Affinity 设置里的 **Enable Affinity MCP** 只在本机启动 HTTP+SSE 服务
 - **按实测样本整理的 Skill 指引与已知限制**：Affinity 的 MCP 主要通过脚本网关执行操作，AI 直连容易盲试或误伤稿件。随包 Skill 与参考文档整理了按实测样本验证的排版、页面几何与导出配方，以及已知踩坑点与限制（例如异步关闭丢弃未保存内容、链首断链清空整条文本流、出血与溢出核验）。
 - **免改稿的本地自检与检查图工具**：附带只读的[连接冒烟测试](#检查真实安装连接)脚本，以及独立的出血/裁切/页边距（Bleed/Trim/Margin）[检查图指引](skills/affinity-mcp/references/inspection-preview.md)，方便排查连接问题与核对版式。
 
-| 维度 | 仅开启 Affinity 内置 MCP | UI / AppleScript 模拟类 MCP | Affinity MCP（本插件） |
+| 维度 | 仅开启内置 MCP | UI 自动化类 MCP | Affinity MCP（本插件） |
 | --- | --- | --- | --- |
-| 控制方式 | 本机 `http://localhost:6767/sse` + Affinity JS SDK | 模拟菜单、点击与截图 | 官方 `http://localhost:6767/sse` + Affinity JS SDK |
-| 产物与精度 | 通过脚本操作原生图层与 `.af` 文档 | 依赖界面状态与屏幕位置 | 直接通过 SDK 读写图层、文本框、几何属性并导出 |
-| 客户端接入 | 需手动配置，无随包 stdio 代理 | 需单独配置桥接或自动化服务 | 内置 Codex、Claude Code、ZCode、Antigravity 清单 + 零外部依赖 Node.js stdio 代理 |
-| 工作流指引 | 仅暴露原始脚本网关与 SDK 文档 | 因实现而异 | 随包 Skill 与参考文档，含实测配方、安全门禁与已知 SDK 边界 |
+| 底层接口 | Affinity 本地 MCP + JS SDK | 模拟菜单、点击与截图 | Affinity 本地 MCP + JS SDK |
+| 操作精度 | 原生图层与 `.af` 文档 | 依赖界面状态与屏幕坐标 | 原生图层、文本、版式与导出 |
+| 接入方式 | 手动配置，无 stdio 代理 | 另配桥接或自动化服务 | 四端开箱配置 + 零依赖代理 |
+| 操作指引 | 仅原始脚本入口与文档 | 因实现而异 | 随包 Skill、实测配方与边界 |
 
 <a id="快速开始"></a>
 <a id="开始使用"></a>

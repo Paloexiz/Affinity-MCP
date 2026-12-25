@@ -90,10 +90,6 @@ function installProxy(root, {
 
 test("connection CLI forces online discovery and compares all catalog pages", t => {
   const { root, run, configure } = installedPlugin(t);
-  configure("codex", launch => {
-    launch.env.AFFINITY_MCP_DISCOVERY = "local";
-    if (process.platform === "win32") launch.env.Affinity_Mcp_Discovery = "local";
-  });
   const reader = {
     name: "read_sdk_documentation_topic", description: "Read a topic",
     inputSchema: { type: "object", properties: { filename: { type: "string" } }, required: ["filename"] },
@@ -103,34 +99,42 @@ test("connection CLI forces online discovery and compares all catalog pages", t 
     name: reader.name, description: reader.description, _meta: { extra: true },
     inputSchema: { required: ["filename"], properties: { filename: { type: "string" } }, type: "object" },
   };
-  function check(staticTools, matches, toolPages = [[reader], [otherTool]]) {
-    installProxy(root, {
-      toolPages, verifyOnline: true,
-      initializeMeta: { "affinity-mcp/discovery": "online", "affinity-mcp/staticTools": staticTools },
+  for (const config of ["codex", "shared", "antigravity"]) {
+    configure(config, launch => {
+      launch.env.AFFINITY_MCP_DISCOVERY = "local";
+      if (process.platform === "win32") launch.env.Affinity_Mcp_Discovery = "local";
     });
-    const result = run("codex");
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(JSON.parse(result.stdout).catalogMatchesStatic, matches);
+    function check(staticTools, matches, toolPages = [[reader], [otherTool]]) {
+      installProxy(root, {
+        toolPages, verifyOnline: true,
+        initializeMeta: { "affinity-mcp/discovery": "online", "affinity-mcp/staticTools": staticTools },
+      });
+      const result = run(config);
+      assert.equal(result.status, 0, `${config}: ${result.stderr}`);
+      assert.equal(JSON.parse(result.stdout).catalogMatchesStatic, matches, config);
+    }
+    check([otherTool, staticReader], true);
+    check([otherTool, { ...staticReader, description: "Different topic reader" }], false);
+    check([otherTool, { ...staticReader, inputSchema: { ...staticReader.inputSchema, required: [] } }], false);
+    check([otherTool, { ...staticReader, inputSchema: { ...staticReader.inputSchema, properties: { filename: { type: "number" } } } }], false);
+    check([otherTool, staticReader, staticReader], false);
+    check([otherTool, staticReader], false, [[reader], [otherTool, reader]]);
   }
-  check([otherTool, staticReader], true);
-  check([otherTool, { ...staticReader, description: "Different topic reader" }], false);
-  check([otherTool, { ...staticReader, inputSchema: { ...staticReader.inputSchema, required: [] } }], false);
-  check([otherTool, { ...staticReader, inputSchema: { ...staticReader.inputSchema, properties: { filename: { type: "number" } } } }], false);
-  check([otherTool, staticReader, staticReader], false);
-  check([otherTool, staticReader], false, [[reader], [otherTool, reader]]);
 });
 
 test("connection CLI accepts older metadata and rejects false online discovery", t => {
   const { root, run } = installedPlugin(t);
-  for (const initializeMeta of [undefined, { unrelated: true }]) {
-    installProxy(root, { initializeMeta });
-    const result = run("codex");
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(JSON.parse(result.stdout).catalogMatchesStatic, null);
-  }
-  for (const initializeMeta of [{ "affinity-mcp/discovery": "local" }, { "affinity-mcp/staticTools": [] }]) {
-    installProxy(root, { initializeMeta });
-    expectFailure(run("codex"), "initialize: The configured proxy did not initialize in online discovery mode");
+  for (const config of ["codex", "shared", "antigravity"]) {
+    for (const initializeMeta of [undefined, { unrelated: true }]) {
+      installProxy(root, { initializeMeta });
+      const result = run(config);
+      assert.equal(result.status, 0, `${config}: ${result.stderr}`);
+      assert.equal(JSON.parse(result.stdout).catalogMatchesStatic, null, config);
+    }
+    for (const initializeMeta of [{ "affinity-mcp/discovery": "local" }, { "affinity-mcp/staticTools": [] }]) {
+      installProxy(root, { initializeMeta });
+      expectFailure(run(config), "initialize: The configured proxy did not initialize in online discovery mode");
+    }
   }
 });
 

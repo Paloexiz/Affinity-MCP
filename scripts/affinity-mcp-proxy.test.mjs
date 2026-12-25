@@ -843,11 +843,10 @@ const discoveryClock = `
     process.channel.unref();
   `;
 
-async function checkDiscoveryIdle(local = false) {
+function startDiscoveryClockSession(env = {}) {
   const child = spawn(process.execPath, ["--import", "data:text/javascript," + encodeURIComponent(discoveryClock),
     join(root, "skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs")], {
-    env: { ...process.env, AFFINITY_MCP_BASE_URL: `http://127.0.0.1:${server.address().port}`,
-      AFFINITY_MCP_DISCOVERY: local ? undefined : "online", AFFINITY_MCP_REQUEST_TIMEOUT_MS: local ? undefined : "120000" },
+    env: { ...process.env, AFFINITY_MCP_BASE_URL: `http://127.0.0.1:${server.address().port}`, ...env },
     stdio: ["pipe", "pipe", "pipe", "ipc"],
   });
   const closed = once(child, "close");
@@ -855,149 +854,174 @@ async function checkDiscoveryIdle(local = false) {
   let stderr = "";
   child.stderr.on("data", chunk => stderr += chunk);
   const send = msg => child.stdin.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
-  const receive = async id => {
-    const line = await waitFor(lines.next(), "discovery response " + id);
+  const receive = async (id, label = "discovery response ") => {
+    const line = await waitFor(lines.next(), label + id);
     const msg = JSON.parse(line.value);
     assert.equal(msg.id, id);
     return msg;
   };
-  const tick = async (ms, { allowPending = false } = {}) => {
+  const tick = async (ms, { allowPending = false, label = "advance discovery clock" } = {}) => {
     const advanced = once(child, "message");
     child.send({ ms, allowPending });
-    await waitFor(advanced, "advance discovery clock");
+    await waitFor(advanced, label);
   };
   const list = (id, params) => send({ id, method: "tools/list", params });
   const call = id => send({ id, method: "tools/call", params: { name: "read_sdk_documentation_topic", arguments: { filename: "preamble" } } });
+  const cleanup = async label => {
+    upstreamMode = "normal";
+    heldPost = undefined;
+    for (const gate of replyGates) gate.resolve();
+    replyGates.clear();
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+    await waitFor(closed, label);
+  };
+  return { child, closed, lines, getStderr: () => stderr, send, receive, tick, list, call, cleanup };
+}
+
+async function checkLocalDiscovery() {
+  const { child, closed, lines, getStderr, send, receive, tick, list, call, cleanup } = startDiscoveryClockSession({
+    AFFINITY_MCP_DISCOVERY: undefined,
+    AFFINITY_MCP_REQUEST_TIMEOUT_MS: undefined,
+  });
   const before = session;
   try {
-    if (local) {
-      const start = calls.length;
-      list(1, { _meta: { progressToken: 0 } });
-      const catalog = (await receive(1)).result;
-      assert.equal(catalog.tools.length, 11);
-      checkBundledHints(catalog.tools);
-      assert.ok(catalog.tools.every(tool => tool._meta?.timeoutMs === undefined));
-      assert.match(catalog.tools.find(tool => tool.name === "render_spread").description, /1024px/);
-      list(2);
-      assert.deepEqual((await receive(2)).result, catalog);
-      assert.equal(session, before, "Cold lists on a custom port open no SSE");
+    const start = calls.length;
+    list(1, { _meta: { progressToken: 0 } });
+    const catalog = (await receive(1)).result;
+    assert.equal(catalog.tools.length, 11);
+    checkBundledHints(catalog.tools);
+    assert.ok(catalog.tools.every(tool => tool._meta?.timeoutMs === undefined));
+    assert.match(catalog.tools.find(tool => tool.name === "render_spread").description, /1024px/);
+    list(2);
+    assert.deepEqual((await receive(2)).result, catalog);
+    assert.equal(session, before, "Cold lists on a custom port open no SSE");
 
-      const cancel = requestId => send({ method: "notifications/cancelled", params: { requestId } });
-      const abandoned = holdNextPost("initialize");
-      list(3, { cursor: "" });
-      const stream = await waitFor(abandoned.received.promise, "cold cursor forces live discovery");
-      const closedStream = once(stream, "close");
-      call(4);
-      cancel(3);
-      list(5);
-      assert.deepEqual((await receive(5)).result, catalog, "A cold list does not wait on someone else's handshake");
-      assert.equal(stream.destroyed, false);
-      cancel(4);
-      call(4);
-      await waitFor(closedStream, "last waiter aborted the old SSE");
-      assert.equal(await waitFor(abandoned.closed.promise, "cancelled initialization POST"), false);
-      abandoned.release.resolve();
-      assert.equal((await receive(4)).result.content[0].text, preambleText);
-      assert.equal(session, before + 2);
-      assert.deepEqual(calls.slice(start).map(msg => msg.method), ["initialize", "initialize", "notifications/initialized", "tools/call"]);
-      list(6);
-      assert.equal((await receive(6)).result.nextCursor, "page2", "Business connections use the live catalog");
-      const page = holdNextPost("tools/list");
-      list(7, { cursor: "page2" });
-      await waitFor(page.received.promise, "page submitted");
-      cancel(7);
-      send({ id: 8, method: "ping" });
-      await receive(8);
-      page.release.resolve();
-      call(9);
-      assert.equal((await receive(9)).result.content[0].text, preambleText);
-      assert.equal(session, before + 2, "Cancelling a page preserves the business connection");
-      send({ id: 10, method: "tools/call", params: { name: "disconnect" } });
-      await receive(10);
+    const cancel = requestId => send({ method: "notifications/cancelled", params: { requestId } });
+    const abandoned = holdNextPost("initialize");
+    list(3, { cursor: "" });
+    const stream = await waitFor(abandoned.received.promise, "cold cursor forces live discovery");
+    const closedStream = once(stream, "close");
+    call(4);
+    cancel(3);
+    list(5);
+    assert.deepEqual((await receive(5)).result, catalog, "A cold list does not wait on someone else's handshake");
+    assert.equal(stream.destroyed, false);
+    cancel(4);
+    call(4);
+    await waitFor(closedStream, "last waiter aborted the old SSE");
+    assert.equal(await waitFor(abandoned.closed.promise, "cancelled initialization POST"), false);
+    abandoned.release.resolve();
+    assert.equal((await receive(4)).result.content[0].text, preambleText);
+    assert.equal(session, before + 2);
+    assert.deepEqual(calls.slice(start).map(msg => msg.method), ["initialize", "initialize", "notifications/initialized", "tools/call"]);
+    list(6);
+    assert.equal((await receive(6)).result.nextCursor, "page2", "Business connections use the live catalog");
+    const page = holdNextPost("tools/list");
+    list(7, { cursor: "page2" });
+    await waitFor(page.received.promise, "page submitted");
+    cancel(7);
+    send({ id: 8, method: "ping" });
+    await receive(8);
+    page.release.resolve();
+    call(9);
+    assert.equal((await receive(9)).result.content[0].text, preambleText);
+    assert.equal(session, before + 2, "Cancelling a page preserves the business connection");
+    send({ id: 10, method: "tools/call", params: { name: "disconnect" } });
+    await receive(10);
 
-      const stalled = holdNextPost("initialize");
-      send({ id: 11, method: "tools/call", params: { name: "never_submit" } });
-      await waitFor(stalled.received.promise, "cold initialization timeout");
-      await tick(10_000, { allowPending: true });
-      const failed = await receive(11);
-      assert.equal(failed.error.data.outcome, "not_submitted");
-      assert.equal(failed.error.data.phase, "post");
-      stalled.release.resolve();
-      assert.ok(!calls.some(msg => msg.params?.name === "never_submit"));
+    const stalled = holdNextPost("initialize");
+    send({ id: 11, method: "tools/call", params: { name: "never_submit" } });
+    await waitFor(stalled.received.promise, "cold initialization timeout");
+    await tick(10_000, { allowPending: true });
+    const failed = await receive(11);
+    assert.equal(failed.error.data.outcome, "not_submitted");
+    assert.equal(failed.error.data.phase, "post");
+    stalled.release.resolve();
+    assert.ok(!calls.some(msg => msg.params?.name === "never_submit"));
 
-      const delayed = holdNextPost("initialize");
-      call(12);
-      await waitFor(delayed.received.promise, "delayed initialization");
-      await tick(8_000, { allowPending: true });
-      const submitted = holdNextPost("tools/call");
-      delayed.release.resolve();
-      await waitFor(submitted.received.promise, "first submitted call");
-      await tick(20_999, { allowPending: true });
-      send({ id: 13, method: "ping" });
-      await receive(13);
-      await tick(1, { allowPending: true });
-      assert.equal((await receive(12)).error.data.outcome, "unknown", "First POST uses only remaining budget");
-      submitted.release.resolve();
-      call(14);
-      assert.equal((await receive(14)).result.content[0].text, preambleText);
+    const delayed = holdNextPost("initialize");
+    call(12);
+    await waitFor(delayed.received.promise, "delayed initialization");
+    await tick(8_000, { allowPending: true });
+    const submitted = holdNextPost("tools/call");
+    delayed.release.resolve();
+    await waitFor(submitted.received.promise, "first submitted call");
+    await tick(20_999, { allowPending: true });
+    send({ id: 13, method: "ping" });
+    await receive(13);
+    await tick(1, { allowPending: true });
+    assert.equal((await receive(12)).error.data.outcome, "unknown", "First POST uses only remaining budget");
+    submitted.release.resolve();
+    call(14);
+    assert.equal((await receive(14)).result.content[0].text, preambleText);
 
-      const warm = holdNextPost("tools/call");
-      call(15);
-      await waitFor(warm.received.promise, "warm call timeout");
-      await tick(29_999, { allowPending: true });
-      send({ id: 16, method: "ping" });
-      await receive(16);
-      await tick(1, { allowPending: true });
-      assert.equal((await receive(15)).error.data.outcome, "unknown", "Warm call retains full 30000 ms budget");
-      warm.release.resolve();
+    const warm = holdNextPost("tools/call");
+    call(15);
+    await waitFor(warm.received.promise, "warm call timeout");
+    await tick(29_999, { allowPending: true });
+    send({ id: 16, method: "ping" });
+    await receive(16);
+    await tick(1, { allowPending: true });
+    assert.equal((await receive(15)).error.data.outcome, "unknown", "Warm call retains full 30000 ms budget");
+    warm.release.resolve();
 
-      send({ id: 17, method: "tools/call", params: { name: "disconnect" } });
-      await receive(17);
-      const initNotify = holdNextPost("notifications/initialized");
-      call(18);
-      await waitFor(initNotify.received.promise, "handshake completion at connect deadline");
-      await tick(10_000, { allowPending: true });
-      initNotify.release.resolve();
-      assert.equal((await receive(18)).result.content[0].text, preambleText);
+    send({ id: 17, method: "tools/call", params: { name: "disconnect" } });
+    await receive(17);
+    const initNotify = holdNextPost("notifications/initialized");
+    call(18);
+    await waitFor(initNotify.received.promise, "handshake completion at connect deadline");
+    await tick(10_000, { allowPending: true });
+    initNotify.release.resolve();
+    assert.equal((await receive(18)).result.content[0].text, preambleText);
 
-      send({ id: 19, method: "tools/call", params: { name: "disconnect" } });
-      await receive(19);
-      const expiredInit = holdNextPost("notifications/initialized");
-      send({ id: 20, method: "tools/call", params: { name: "never_submit_after_connect" } });
-      send({ id: 21, method: "tools/list", params: { cursor: "" } });
-      await waitFor(expiredInit.received.promise, "handshake completing at cold deadline");
-      await tick(29_000, { allowPending: true });
-      expiredInit.release.resolve();
-      const expiredResponses = new Map();
-      for (let i = 0; i < 2; i++) {
-        const line = await waitFor(lines.next(), "expired-after-connect response " + i);
-        const msg = JSON.parse(line.value);
-        expiredResponses.set(msg.id, msg);
-      }
-      const expiredCall = expiredResponses.get(20);
-      assert.deepEqual(expiredCall.error.data, {
-        phase: "connect",
-        cause: "Deadline expired before submission",
-        method: "tools/call",
-        outcome: "not_submitted",
-      });
-      assert.match(expiredCall.error.message, /Check the configured endpoint/);
-      assert.doesNotMatch(expiredCall.error.message, /The tool may have executed/);
-      assert.deepEqual(expiredResponses.get(21).error.data, {
-        phase: "connect",
-        cause: "Deadline expired before submission",
-        method: "tools/list",
-        outcome: "not_submitted",
-      });
-      assert.ok(!calls.some(msg => msg.params?.name === "never_submit_after_connect"));
-
-      child.stdin.end();
-      assert.deepEqual(await waitFor(closed, "local discovery EOF"), [0, null], stderr);
-      assert.doesNotMatch(stderr, /fallback/);
-      assert.equal((await lines.next()).done, true);
-      console.log("PASS local discovery: zero connections, cancellation, cold deadlines and live reuse");
-      return;
+    send({ id: 19, method: "tools/call", params: { name: "disconnect" } });
+    await receive(19);
+    const expiredInit = holdNextPost("notifications/initialized");
+    send({ id: 20, method: "tools/call", params: { name: "never_submit_after_connect" } });
+    send({ id: 21, method: "tools/list", params: { cursor: "" } });
+    await waitFor(expiredInit.received.promise, "handshake completing at cold deadline");
+    await tick(29_000, { allowPending: true });
+    expiredInit.release.resolve();
+    const expiredResponses = new Map();
+    for (let i = 0; i < 2; i++) {
+      const line = await waitFor(lines.next(), "expired-after-connect response " + i);
+      const msg = JSON.parse(line.value);
+      expiredResponses.set(msg.id, msg);
     }
+    const expiredCall = expiredResponses.get(20);
+    assert.deepEqual(expiredCall.error.data, {
+      phase: "connect",
+      cause: "Deadline expired before submission",
+      method: "tools/call",
+      outcome: "not_submitted",
+    });
+    assert.match(expiredCall.error.message, /Check the configured endpoint/);
+    assert.doesNotMatch(expiredCall.error.message, /The tool may have executed/);
+    assert.deepEqual(expiredResponses.get(21).error.data, {
+      phase: "connect",
+      cause: "Deadline expired before submission",
+      method: "tools/list",
+      outcome: "not_submitted",
+    });
+    assert.ok(!calls.some(msg => msg.params?.name === "never_submit_after_connect"));
+
+    child.stdin.end();
+    assert.deepEqual(await waitFor(closed, "local discovery EOF"), [0, null], getStderr());
+    assert.doesNotMatch(getStderr(), /fallback/);
+    assert.equal((await lines.next()).done, true);
+    console.log("PASS local discovery: zero connections, cancellation, cold deadlines and live reuse");
+  } finally {
+    await cleanup("discovery cleanup");
+  }
+}
+
+async function checkDiscoveryIdle() {
+  const { child, closed, lines, getStderr, send, receive, tick, list, call, cleanup } = startDiscoveryClockSession({
+    AFFINITY_MCP_DISCOVERY: "online",
+    AFFINITY_MCP_REQUEST_TIMEOUT_MS: "120000",
+  });
+  const before = session;
+  try {
     list(1);
     const { nextCursor } = (await receive(1)).result;
     assert.equal(nextCursor, "page2");
@@ -1065,17 +1089,12 @@ async function checkDiscoveryIdle(local = false) {
     await tick(30_000);
     await waitFor(failedClose, "new connection can retire after a failed page");
     child.stdin.end();
-    assert.deepEqual(await waitFor(closed, "discovery EOF"), [0, null], stderr);
-    assert.doesNotMatch(stderr, /fallback/);
+    assert.deepEqual(await waitFor(closed, "discovery EOF"), [0, null], getStderr());
+    assert.doesNotMatch(getStderr(), /fallback/);
     assert.equal((await lines.next()).done, true);
     console.log("PASS discovery idle: pagination, concurrent requests, late POST, cancellation, reconnect and business reuse");
   } finally {
-    upstreamMode = "normal";
-    heldPost = undefined;
-    for (const gate of replyGates) gate.resolve();
-    replyGates.clear();
-    if (child.exitCode === null && child.signalCode === null) child.kill();
-    await waitFor(closed, "discovery cleanup");
+    await cleanup("discovery cleanup");
   }
 }
 
@@ -1560,32 +1579,16 @@ async function checkBasePaths() {
 }
 
 async function checkScaledDeadlines() {
-  const child = spawn(process.execPath, ["--import", "data:text/javascript," + encodeURIComponent(discoveryClock),
-    join(root, "skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs")], {
-    env: { ...process.env, AFFINITY_MCP_BASE_URL: `http://127.0.0.1:${server.address().port}`,
-      AFFINITY_MCP_DISCOVERY: "local", AFFINITY_MCP_REQUEST_TIMEOUT_MS: "1000" },
-    stdio: ["pipe", "pipe", "pipe", "ipc"],
+  const { child, closed, lines, getStderr, send, receive, tick, cleanup } = startDiscoveryClockSession({
+    AFFINITY_MCP_DISCOVERY: "local",
+    AFFINITY_MCP_REQUEST_TIMEOUT_MS: "1000",
   });
-  const closed = once(child, "close");
-  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-  let stderr = "";
-  child.stderr.on("data", chunk => stderr += chunk);
-  const send = msg => child.stdin.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
-  const receive = async id => {
-    const line = await waitFor(lines.next(), "scaled deadline response " + id);
-    const msg = JSON.parse(line.value);
-    assert.equal(msg.id, id);
-    return msg;
-  };
-  const tick = async ms => {
-    const advanced = once(child, "message");
-    child.send({ ms, allowPending: true });
-    await waitFor(advanced, "advance scaled deadline clock");
-  };
+  const receiveScaled = id => receive(id, "scaled deadline response ");
+  const tickScaled = ms => tick(ms, { allowPending: true, label: "advance scaled deadline clock" });
   const before = session;
   try {
     send({ id: 1, method: "tools/list" });
-    const catalog = (await receive(1)).result;
+    const catalog = (await receiveScaled(1)).result;
     assert.equal(catalog.tools.length, 11);
     checkBundledHints(catalog.tools);
     assert.equal(session, before, "Explicit local mode opens no SSE on cold tools/list");
@@ -1593,8 +1596,8 @@ async function checkScaledDeadlines() {
     const stalled = holdNextPost("initialize");
     send({ id: 2, method: "tools/call", params: { name: "never_submit" } });
     await waitFor(stalled.received.promise, "scaled initialization timeout");
-    await tick(600);
-    const failed = await receive(2);
+    await tickScaled(600);
+    const failed = await receiveScaled(2);
     assert.equal(failed.error.data.outcome, "not_submitted");
     assert.equal(failed.error.data.phase, "post");
     stalled.release.resolve();
@@ -1602,32 +1605,28 @@ async function checkScaledDeadlines() {
     const delayed = holdNextPost("initialize");
     send({ id: 3, method: "tools/call", params: { name: "read_sdk_documentation_topic", arguments: { filename: "preamble" } } });
     await waitFor(delayed.received.promise, "scaled delayed initialization");
-    await tick(500);
+    await tickScaled(500);
     const submitted = holdNextPost("tools/call");
     delayed.release.resolve();
     await waitFor(submitted.received.promise, "scaled first submitted call");
-    await tick(399);
+    await tickScaled(399);
     send({ id: 4, method: "ping" });
-    await receive(4);
-    await tick(1);
-    assert.equal((await receive(3)).error.data.outcome, "unknown", "Scaled first POST uses remaining 400 ms budget");
+    await receiveScaled(4);
+    await tickScaled(1);
+    assert.equal((await receiveScaled(3)).error.data.outcome, "unknown", "Scaled first POST uses remaining 400 ms budget");
     submitted.release.resolve();
     child.stdin.end();
-    assert.deepEqual(await waitFor(closed, "scaled deadlines EOF"), [0, null], stderr);
+    assert.deepEqual(await waitFor(closed, "scaled deadlines EOF"), [0, null], getStderr());
     assert.equal((await lines.next()).done, true);
     console.log("PASS scaled deadlines and explicit local discovery");
   } finally {
-    for (const gate of replyGates) gate.resolve();
-    replyGates.clear();
-    heldPost = undefined;
-    if (child.exitCode === null && child.signalCode === null) child.kill();
-    await waitFor(closed, "scaled deadlines cleanup exit");
+    await cleanup("scaled deadlines cleanup exit");
   }
 }
 
 let suiteSucceeded = false;
 try {
-  await checkDiscoveryIdle(true);
+  await checkLocalDiscovery();
   await checkScaledDeadlines();
   await checkDiscoveryIdle();
   await checkBasePaths();

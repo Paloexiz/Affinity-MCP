@@ -234,18 +234,62 @@ export function withdrawalBaseline(root, ref, version) {
   return previous;
 }
 
+function createHeadingTextRenderer() {
+  const renderer = new TextRenderer();
+  renderer.html = () => ""; // Inline tags and comments do not contribute to the visible version.
+  // Marked already decodes numeric references. Decode named punctuation/space used in
+  // version headings only in ordinary text; code spans and escaped ampersands stay literal.
+  renderer.text = ({ text }) => text
+    .replaceAll("&period;", ".")
+    .replace(/&(?:lbrack|lsqb);/g, "[")
+    .replace(/&(?:rbrack|rsqb);/g, "]")
+    .replace(/&(?:nbsp|NonBreakingSpace|Tab|NewLine|emsp(?:13|14)?|ensp|hairsp|MediumSpace|numsp|puncsp|ThickSpace|thinsp|ThinSpace|VeryThinSpace);/g, " ");
+  return renderer;
+}
+
+function parseChangelogHeading(token, renderer) {
+  const title = Parser.parseInline(token.tokens, { renderer }).trim();
+  const bareDate = /^\d{4}-\d{2}-\d{2}$/.test(title);
+  // A linked version or date contributes its visible label; historical unlinked versions retain brackets.
+  const metadata = title.replace(/^\[\s*([^\]]+?)\s*\](?=\s*-|$)/, "$1")
+    .replace(/(-\s*)\[\s*(\d{4}-\d{2}-\d{2})\s*\]$/, "$1$2");
+  const release = /^(v?)(\d+\.\d+\.\d+(?:-dev\.\d+)?)(?:\s*-\s*(\d{4}-\d{2}-\d{2}))?$/i.exec(metadata);
+  return { title, bareDate, release, version: release?.[2], legacyDate: release?.[3] };
+}
+
 export function checkBilingualChangelogs(englishText, chineseText) {
-  const englishLabels = {
-    "## 未发布": "## Unreleased", "## [未发布]": "## Unreleased", "## [Unreleased]": "## Unreleased", "## 日期待核实": "## Date unverified",
-    "#### 新增": "#### Added", "#### 变更": "#### Changed", "#### 修复": "#### Fixed",
-    "#### 废弃": "#### Deprecated", "#### 移除": "#### Removed", "#### 安全": "#### Security",
+  const englishGroupLabels = {
+    "## 未发布": "## Unreleased", "## [未发布]": "## Unreleased",
+    "## [Unreleased]": "## Unreleased", "## 日期待核实": "## Date unverified",
   };
+  const categoryLabels = {
+    "新增": "Added", "变更": "Changed", "修复": "Fixed",
+    "废弃": "Deprecated", "移除": "Removed", "安全": "Security",
+  };
+  const renderer = createHeadingTextRenderer();
   function structure(text, noChanges) {
     const labels = [];
+    let inLegacyVersion = false;
     for (const token of Lexer.lex(text)) {
-      if (token.type === "heading" && token.depth >= 2 && token.depth <= 4) {
-        const label = "#".repeat(token.depth) + " " + token.text;
-        labels.push(englishLabels[label] ?? label);
+      if (token.type === "heading" && token.depth >= 1 && token.depth <= 4) {
+        if (token.depth === 1) {
+          inLegacyVersion = false;
+          continue;
+        }
+        if (token.depth === 2) {
+          const { version, legacyDate } = parseChangelogHeading(token, renderer);
+          inLegacyVersion = Boolean(version && legacyDate);
+        }
+        const prefix = "#".repeat(token.depth);
+        const rawLabel = `${prefix} ${token.text}`;
+        if (token.depth === 2) {
+          labels.push(englishGroupLabels[rawLabel] ?? rawLabel);
+        } else if (token.depth === 4 || (token.depth === 3 && inLegacyVersion)) {
+          const category = categoryLabels[token.text];
+          labels.push(category ? `${prefix} ${category}` : rawLabel);
+        } else {
+          labels.push(rawLabel);
+        }
       } else if (token.type === "list") {
         labels.push(...token.items.map(() => "-"));
       } else if (token.type === "paragraph" && token.text.trimEnd() === noChanges) {
@@ -264,15 +308,7 @@ export function checkBilingualChangelogs(englishText, chineseText) {
 export function changelogVersionEntries(blocks, channel, { currentVersion, expectedPending } = {}) {
   const topLevel = new Set(blocks);
   const entries = [];
-  const renderer = new TextRenderer();
-  renderer.html = () => ""; // Inline tags and comments do not contribute to the visible version.
-  // Marked already decodes numeric references. Decode named punctuation/space used in
-  // version headings only in ordinary text; code spans and escaped ampersands stay literal.
-  renderer.text = ({ text }) => text
-    .replaceAll("&period;", ".")
-    .replace(/&(?:lbrack|lsqb);/g, "[")
-    .replace(/&(?:rbrack|rsqb);/g, "]")
-    .replace(/&(?:nbsp|NonBreakingSpace|Tab|NewLine|emsp(?:13|14)?|ensp|hairsp|MediumSpace|numsp|puncsp|ThickSpace|thinsp|ThinSpace|VeryThinSpace);/g, " ");
+  const renderer = createHeadingTextRenderer();
   let date;
   let pending = false;
   let seenPending = false;
@@ -291,15 +327,8 @@ export function changelogVersionEntries(blocks, channel, { currentVersion, expec
       return;
     }
     if (token.type !== "heading") return;
-    const title = Parser.parseInline(token.tokens, { renderer }).trim();
     // A version/date retains its meaning if an author indents it or chooses the wrong heading level.
-    const bareDate = /^\d{4}-\d{2}-\d{2}$/.test(title);
-    // A linked version or date contributes its visible label; historical unlinked versions retain brackets.
-    const metadata = title.replace(/^\[\s*([^\]]+?)\s*\](?=\s*-|$)/, "$1")
-      .replace(/(-\s*)\[\s*(\d{4}-\d{2}-\d{2})\s*\]$/, "$1$2");
-    const release = /^(v?)(\d+\.\d+\.\d+(?:-dev\.\d+)?)(?:\s*-\s*(\d{4}-\d{2}-\d{2}))?$/i.exec(metadata);
-    const version = release?.[2];
-    const legacyDate = release?.[3];
+    const { title, bareDate, release, version, legacyDate } = parseChangelogHeading(token, renderer);
     const pendingTitle = ["Unreleased", "[Unreleased]", "未发布", "[未发布]"].includes(title);
     const unknownDateTitle = ["Date unverified", "日期待核实"].includes(title);
     if ((pendingTitle || unknownDateTitle || bareDate) && (!topLevel.has(token) || token.depth !== 2)) {

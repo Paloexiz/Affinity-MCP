@@ -29,6 +29,26 @@ test("local Markdown, reference links, HTML, encoded spaces and duplicate anchor
   assert.equal(f.check().ok, true);
 });
 
+test("Markdown destinations decode valid character references without widening disallowed targets", t => {
+  const f = fixture(t);
+  f.write("README.md", [
+    "[num](docs&#47;page.md#explicit)",
+    "[hex](docs&#x2F;page.md#explicit)",
+    "[padded](docs&#0000047;page.md#explicit)",
+    "[named](docs&sol;page&period;md#explicit)",
+    "![img](assets&#47;中文%20图.png)",
+  ].join("\n"));
+  assert.equal(f.check().links, 5);
+  for (const literal of ["docs&#47page.md#explicit", "docs&#00000047;page.md#explicit"]) {
+    f.write("README.md", `[bad](${literal})`);
+    assert.throws(() => f.check(), /Missing local link/, literal);
+  }
+  for (const disallowed of ["..&#47;outside.md", "&#47;etc/passwd", "javascript&#58;alert(1)"]) {
+    f.write("README.md", `[bad](${disallowed})`);
+    assert.throws(() => f.check(), /outside|absolute/i, disallowed);
+  }
+});
+
 test("broken target, fragment, ignored file, traversal and absolute paths fail", t => {
   for (const target of ["missing.md", "docs/page.md#missing", "private/data.md", "../outside.md", "/etc/passwd"]) {
     const f = fixture(t); f.write("private/data.md", "private"); f.write("README.md", `[bad](${target})`);

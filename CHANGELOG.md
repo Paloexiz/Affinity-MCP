@@ -2,7 +2,11 @@
 
 English | [简体中文](CHANGELOG.zh-cn.md)
 
-## Unreleased
+## 0.7.0 - 2026-12-25
+
+### Added
+
+- Added `SECURITY.md` documenting private vulnerability reporting and the local proxy and Affinity permission security boundaries, with links from both READMEs.
 
 ### Changed
 

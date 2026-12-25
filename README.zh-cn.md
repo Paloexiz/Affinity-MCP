@@ -214,13 +214,13 @@ node skills/affinity-mcp/scripts/affinity-mcp-smoke.mjs --plugin-root "<absolute
 
 ## 隐私与许可条款
 
-插件默认只和本机的 Affinity 服务通信。不过，返回给 AI 客户端的文档数据、文本和预览，会由客户端发送给它配置的模型提供方。使用前请阅读[隐私政策](PRIVACY.zh-cn.md)与[服务条款](TERMS.zh-cn.md)。
+插件默认只和本机的 Affinity 服务通信。不过，返回给 AI 客户端的文档数据、文本和预览，会由客户端发送给它配置的模型提供方。使用前请阅读[隐私政策](PRIVACY.zh-cn.md)、[服务条款](TERMS.zh-cn.md)与[安全政策](SECURITY.md)。
 
 本项目是由 [Paloexiz](https://github.com/Paloexiz) 维护的开源社区项目，不是 OpenAI、Z.ai、Anthropic、Google、Canva 或 Affinity 的官方产品。有问题请提交到 [GitHub Issues](https://github.com/Paloexiz/Affinity-MCP/issues)（公开渠道，提交前请先去掉敏感信息）。
 
 ## 项目说明与致谢
 
-开发渠道与版本管理规范见[版本说明](docs/versioning.md)。
+版本管理、更新日志与发布流程见[版本说明](docs/versioning.md)。
 
 插件目录结构参考 [Superpowers](https://github.com/obra/superpowers)；ZCode 通过[插件兼容能力](https://zcode.z.ai/cn/docs/plugin)复用这套结构；Claude Code 集成遵循官方[插件规范](https://code.claude.com/docs/en/plugins-reference)与[市场规范](https://code.claude.com/docs/en/plugin-marketplaces)；Google Antigravity 集成遵循官方[插件构建指南](https://antigravity.google/docs/build-plugins)。
 

@@ -30,7 +30,7 @@ jobs:
         run: |
           set -euo pipefail
           MSG="$(git -C production show -s --format=%B HEAD^2 2>/dev/null || git -C production show -s --format=%B HEAD)"
-          SOURCE_COMMIT="$(printf '%s\n' "$MSG" | sed -n 's/^Source: \([0-9a-f]\{40,64\}\)$/\1/p' | head -n1)"
+          SOURCE_COMMIT="$(sed -n '/^Source: [0-9a-f]\{40,64\}$/{ s/^Source: //; p; q; }' <<< "$MSG")"
           if [[ -n "$SOURCE_COMMIT" ]]; then
             echo "ref=$SOURCE_COMMIT" >> "$GITHUB_OUTPUT"
           else

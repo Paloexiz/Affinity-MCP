@@ -104,11 +104,23 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      - name: Resolve source development commit
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          MSG="$(git -C prod show -s --format=%B HEAD)"
+          SOURCE_COMMIT="$(sed -n '/^Source: [0-9a-f]\{40,64\}$/{ s/^Source: //; p; q; }' <<< "$MSG")"
+          if [[ -n "$SOURCE_COMMIT" ]]; then
+            echo "ref=$SOURCE_COMMIT" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=develop" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: develop
+          ref: ${{ steps.source.outputs.ref }}
           path: dev-tools
-          fetch-depth: 1
           persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7

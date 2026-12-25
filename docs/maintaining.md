@@ -47,3 +47,4 @@ npm test
 
 - `npm run check` 依次运行 `scripts/check-privacy.mjs`（仅扫描 Git 已跟踪或可跟踪的公开文件）、`scripts/check-links.mjs`（链接、锚点与生产允许清单）和 `scripts/check-version.mjs`（清单与代理版本、双语日志结构）。
 - 自动隐私扫描不能替代人工语义复核，修改 `docs/`、`skills/affinity-mcp/` 或 `CHANGELOG*.md` 时仍须人工检查脱敏边界。
+- 撰写 PR 验证说明时，区分本地单系统运行结果与 CI 多平台覆盖；当平台限定用例在本地（如 macOS/Linux）按条件跳过而在对应 CI（如 `Tests (windows-latest, Node 24)`）全量通过时，明确写出二者关系，不要笼统写成未测或遗漏。平台限定的 `node:test` 跳过条件应附带原因字符串（例如 `{ skip: process.platform !== "win32" ? "Windows-only path semantics" : false }`）。

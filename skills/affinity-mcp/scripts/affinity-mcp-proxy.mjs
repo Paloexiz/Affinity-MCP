@@ -265,7 +265,7 @@ class AffinitySseClient {
     const initialized = await this.request("initialize", {
       protocolVersion: AFFINITY_PROTOCOL_VERSION,
       capabilities: {},
-      clientInfo: { name: "affinity-mcp-proxy", version: "0.7.0-dev.1" },
+      clientInfo: { name: "affinity-mcp-proxy", version: "0.7.0-dev.2" },
     }, remaining(deadline, "post", "initialize"));
     controller.signal.throwIfAborted();
     if (typeof initialized.protocolVersion !== "string" || !isObject(initialized.capabilities) ||
@@ -693,7 +693,7 @@ async function handleMessage(message) {
         sendResult(message.id, {
           protocolVersion: CLIENT_PROTOCOL_VERSION,
           capabilities: { tools: {} },
-          serverInfo: { name: "affinity-mcp", version: "0.7.0-dev.1" },
+          serverInfo: { name: "affinity-mcp", version: "0.7.0-dev.2" },
           ...(message.params._meta?.["affinity-mcp/compareCatalog"] === true && {
             _meta: { "affinity-mcp/discovery": DISCOVERY_MODE, "affinity-mcp/staticTools": STATIC_TOOLS },
           }),

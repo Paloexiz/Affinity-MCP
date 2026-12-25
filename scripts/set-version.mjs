@@ -1,67 +1,78 @@
-import { chmodSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { baseline, planVersionUpdate, withdrawalBaseline } from "./check-version.mjs";
+import { marketplacePath, packageDeclarations, parseVersion, pluginManifestPaths, proxyPath, singleMatch } from "./check-version.mjs";
 
-export function setVersion(root, version, stableRef, withdrawFrom) {
-  root = realpathSync(root);
-  if (!version || !stableRef) throw new Error("Usage: set-version.mjs --version <target> --stable <confirmed-production-commit> [--withdraw-from <pre-promotion-commit>] [--root <checkout>]");
-  const stable = baseline(root, stableRef, "stable");
-  const lock = join(root, ".affinity-version-update");
-  mkdirSync(lock, { mode: 0o700 });
-  const files = new Map();
-  const applied = [];
-  let keepBackups = false;
-  try {
-    function read(path) {
-      if (!files.has(path)) {
-        const file = join(root, path);
-        const stat = lstatSync(file);
-        if (!stat.isFile() || realpathSync(file) !== file) throw new Error(`Expected a regular version source: ${path}`);
-        const before = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(readFileSync(file));
-        files.set(path, { file, before, mode: stat.mode & 0o777 });
+function updateMarketplaceEntry(source, version) {
+  const tokens = [...source.matchAll(/"(?:[^"\\]|\\.)*"|[{}\[\]:]|[^\s,{}\[\]:"]+/g)];
+  function memberValue(object, key) {
+    let depth = 0;
+    let value;
+    for (let i = object + 1; i < tokens.length; i++) {
+      const token = tokens[i][0];
+      if (depth === 0 && token === "}") break;
+      if (token === "{" || token === "[") depth++;
+      else if (token === "}" || token === "]") depth--;
+      else if (depth === 0 && token.startsWith('"') && tokens[i + 1]?.[0] === ":" && JSON.parse(token) === key) {
+        if (value !== undefined) throw new Error(`Ambiguous marketplace field: ${key}.`);
+        value = i + 2;
       }
-      return files.get(path).before;
     }
-    const withdrawal = withdrawFrom === undefined ? undefined : withdrawalBaseline(root, withdrawFrom, version);
-    const changes = planVersionUpdate(read, version, stable.version, withdrawal);
-    for (const [path, after] of changes) {
-      const entry = files.get(path);
-      entry.next = join(lock, path.replaceAll("/", "_"));
-      entry.backup = entry.next + ".original";
-      entry.after = after;
-      writeFileSync(entry.next, after, { flag: "wx" });
-      writeFileSync(entry.backup, entry.before, { flag: "wx" });
-      chmodSync(entry.next, entry.mode);
-      chmodSync(entry.backup, entry.mode);
-    }
-    for (const path of changes.keys()) {
-      const entry = files.get(path);
-      if (realpathSync(entry.file) !== entry.file || readFileSync(entry.file, "utf8") !== entry.before) throw new Error(`Version source changed during update: ${path}`);
-      renameSync(entry.next, entry.file);
-      applied.push(entry);
-    }
-    for (const { file, after } of applied) {
-      if (realpathSync(file) !== file || readFileSync(file, "utf8") !== after) throw new Error(`Version update readback failed: ${file}`);
-    }
-    return { version, stable, ...(withdrawal && { withdrawal }), updated: [...changes.keys()] };
-  } catch (error) {
-    for (const entry of applied.reverse()) {
-      try {
-        if (realpathSync(entry.file) !== entry.file || readFileSync(entry.file, "utf8") !== entry.after) throw new Error("Concurrent edit");
-        renameSync(entry.backup, entry.file);
-      } catch { keepBackups = true; }
-    }
-    if (keepBackups) throw new Error(`Restore interrupted version update from ${lock}: ${error.message}`);
-    throw error;
-  } finally {
-    if (!keepBackups) rmSync(lock, { recursive: true, force: true });
+    if (value === undefined) throw new Error(`Missing marketplace field: ${key}.`);
+    return value;
   }
+  const plugins = memberValue(0, "plugins");
+  const plugin = plugins + 1;
+  memberValue(plugin, "name");
+  const value = tokens[memberValue(plugin, "version")];
+  return source.slice(0, value.index) + JSON.stringify(version) + source.slice(value.index + value[0].length);
+}
+
+export function setVersion(root, version) {
+  root = realpathSync(root);
+  if (!version) throw new Error("Usage: set-version.mjs --version <semver> [--root <directory>]");
+  parseVersion(version, "development");
+  const originals = new Map();
+  const read = path => {
+    if (!originals.has(path)) originals.set(path, readFileSync(join(root, path), "utf8"));
+    return originals.get(path);
+  };
+  const current = packageDeclarations(read);
+  const currentVersion = current[0][1];
+  for (const [label, value] of current) {
+    if (value !== currentVersion) throw new Error(`Version mismatch before update: ${label}.`);
+  }
+  if (version === currentVersion) return { version, updated: [] };
+
+  const updates = new Map();
+  updates.set(marketplacePath, updateMarketplaceEntry(read(marketplacePath), version));
+  for (const path of pluginManifestPaths) {
+    const source = read(path);
+    const match = singleMatch(source, /"version"\s*:\s*"([^"]+)"/dg, path);
+    const [start, end] = match.indices[1];
+    updates.set(path, source.slice(0, start) + version + source.slice(end));
+  }
+  const proxySource = read(proxyPath);
+  const proxyMatch = singleMatch(proxySource, /\bconst\s+PROXY_VERSION\s*=\s*"([^"]+)"\s*;/dg, "proxy PROXY_VERSION");
+  const [start, end] = proxyMatch.indices[1];
+  updates.set(proxyPath, proxySource.slice(0, start) + version + proxySource.slice(end));
+
+  const readUpdated = path => updates.get(path) ?? read(path);
+  for (const [label, value] of packageDeclarations(readUpdated)) {
+    if (value !== version) throw new Error(`Version mismatch after planning update: ${label}.`);
+  }
+  for (const [path, content] of updates) {
+    writeFileSync(join(root, path), content, "utf8");
+  }
+  return { version, updated: [...updates.keys()] };
 }
 
 if (import.meta.main) {
   try {
-    const { values } = parseArgs({ options: { version: { type: "string" }, stable: { type: "string" }, "withdraw-from": { type: "string" }, root: { type: "string" } } });
-    console.log(JSON.stringify(setVersion(values.root ?? process.cwd(), values.version, values.stable, values["withdraw-from"])));
-  } catch (error) { console.error(error.message); process.exitCode = 1; }
+    const { values } = parseArgs({ options: { version: { type: "string" }, root: { type: "string" } }, strict: true, allowPositionals: false });
+    console.log(JSON.stringify(setVersion(values.root ?? process.cwd(), values.version)));
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 }

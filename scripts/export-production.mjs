@@ -2,7 +2,6 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep, isAbsolute } from "node:path";
 import { parseArgs } from "node:util";
-import { checkReleaseChangelogs } from "./build-release-changelog.mjs";
 import { checkProductionTree, pinReadmeVersioningLinks, productionAllowlist } from "./check-links.mjs";
 import { checkRepository, checkSnapshot } from "./check-version.mjs";
 
@@ -58,8 +57,7 @@ export function exportProduction(root, commit, destination) {
   }
   const read = path => readBlob(path).bytes.toString("utf8");
   const entries = productionAllowlist(read, path => blobs.has(path));
-  checkSnapshot(read, path => path === "docs" || blobs.has(path), { channel: "stable" });
-  checkReleaseChangelogs(read);
+  checkSnapshot(read, path => blobs.has(path), { channel: "stable" });
 
   const files = prepareProductionFiles(entries, commit, readBlob);
   mkdirSync(output);
@@ -76,7 +74,7 @@ export function exportProduction(root, commit, destination) {
 
 if (import.meta.main) {
   try {
-    const { values } = parseArgs({ options: { commit: { type: "string" }, output: { type: "string" }, root: { type: "string" } } });
+    const { values } = parseArgs({ options: { commit: { type: "string" }, output: { type: "string" }, root: { type: "string" } }, strict: true, allowPositionals: false });
     console.log(JSON.stringify(exportProduction(values.root ?? process.cwd(), values.commit, values.output)));
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

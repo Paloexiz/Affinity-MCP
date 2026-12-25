@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { after, before, describe, test } from "node:test";
 import { spawn, spawnSync, execFile, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { once } from "node:events";
@@ -21,84 +22,88 @@ const claudeMarket = readJson(".claude-plugin/marketplace.json");
 const codexMarket = readJson(".agents/plugins/marketplace.json");
 const antigravity = readJson(".antigravity-plugin/plugin.json");
 const antigravityConfig = readJson("mcp_config.json");
-assert.equal(claudeMarket.plugins.length, 1);
-assert.equal(claudeMarket.plugins[0].source, "./");
-assert.equal(claudeMarket.plugins[0].name, codex.name);
-assert.equal(claude.name, codex.name);
-assert.equal(claude.version, codex.version);
-assert.equal(claudeMarket.plugins[0].version, codex.version);
-assert.equal(antigravity.$schema, "https://antigravity.google/schemas/v1/plugin.json");
-assert.equal(antigravity.name, codex.name);
-assert.equal(antigravity.displayName, "Community Tools for Affinity by Canva");
-assert.match(antigravity.description, /unofficial community plugin/i);
-assert.equal(antigravity.version, codex.version);
-assert.equal(antigravity.logo, "assets/affinity-mcp-icon.svg");
-assert.equal(antigravity.skills, undefined);
-assert.deepEqual(antigravity.author, codex.author);
-assert.equal(antigravity.homepage, codex.homepage);
-assert.equal(antigravity.repository, codex.repository);
-assert.equal(antigravity.license, codex.license);
-assert.ok(Array.isArray(antigravity.suggestedPrompts) && antigravity.suggestedPrompts.length > 0 && antigravity.suggestedPrompts.length <= 3);
-assert.ok(antigravity.suggestedPrompts.every(prompt => typeof prompt === "string" && /\S/.test(prompt)));
-const { shortDescription, brandColor } = codex.interface;
-assert.ok(typeof shortDescription === "string" && shortDescription.trim() && [...shortDescription].length <= 30,
-  "Codex listing subtitle must contain 1 to 30 characters");
-assert.doesNotMatch(shortDescription, /[\p{Cc}\u2028\u2029]/u,
-  "Codex listing subtitle must fit on one line and contain no control characters");
-if (brandColor !== undefined) {
-  assert.match(brandColor, /^#[0-9a-f]{6}$/i);
-  const [red, green, blue] = brandColor.slice(1).match(/../g).map(hex => {
-    const channel = parseInt(hex, 16) / 255;
-    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-  });
-  const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-  assert.ok(1.05 / (luminance + 0.05) >= 2, "Codex light-theme brand color needs 2:1 contrast against white");
-}
-for (const key of ["support", "privacyPolicy", "termsOfService"]) {
-  const url = codex.interface[`${key}URL`];
-  assert.equal(new URL(url).protocol, "https:");
-  assert.equal(claude[`${key}Url`], url);
-}
-assert.equal(claudeMarket.plugins[0].privacyPolicy, claude.privacyPolicyUrl);
-assert.equal(claudeMarket.plugins[0].termsOfService, claude.termsOfServiceUrl);
-// ZCode uses this same index and requires an HTTPS icon URL.
-assert.equal(new URL(claudeMarket.plugins[0].icon).protocol, "https:");
-assert.ok(claudeMarket.plugins[0].description_i18n["zh-CN"]);
-assert.equal(codexMarket.plugins.length, 1);
-assert.equal(codexMarket.plugins[0].source.path, "./");
 const codexLaunch = codex.mcpServers["affinity-by-canva"];
 const sharedLaunch = readJson(".mcp.json").mcpServers["affinity-by-canva"];
 const antigravityLaunch = antigravityConfig.mcpServers["affinity-by-canva"];
-assert.equal(codexLaunch.tool_timeout_sec, 30);
-assert.equal(sharedLaunch.timeout, 30_000, "Claude Code reads milliseconds");
-assert.equal(sharedLaunch.timeoutMs, 30_000, "ZCode reads milliseconds");
-assert.equal(antigravityLaunch.timeoutSeconds, 30, "Antigravity reads seconds");
-assert.equal(antigravityLaunch.cwd, undefined, "Antigravity omits cwd");
-assert.deepEqual(antigravityLaunch.args, ["${PLUGIN_ROOT}/skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs"]);
-for (const [host, launch] of [["codex", codexLaunch], ["shared", sharedLaunch], ["antigravity", antigravityLaunch]]) {
-  assert.equal(launch.command, "node", `${host} command`);
-  assert.deepEqual(launch.env, {
-    AFFINITY_MCP_BASE_URL: "http://localhost:6767",
-    AFFINITY_MCP_PROTOCOL_VERSION: "2025-11-25",
-  }, `${host} default env`);
-}
 // Exercise literal replacement characters as well as spaces and Unicode.
-using fixtureDirectory = mkdtempDisposableSync(join(tmpdir(), "affinity-mcp-test-affinity plugin-中文-$&-$'-$`-${literal}-"));
-const scratch = fixtureDirectory.path;
+let fixtureDirectory;
+let scratch;
+let pluginFiles;
 const read = name => readFileSync(join(root, name), "utf8");
-const pluginFiles = productionAllowlist(read, name => existsSync(join(root, name)));
-const revision = execFileSync("git", ["rev-parse", "--verify", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
 const fixtureBytes = name => readFileSync(join(root, name));
-writeProductionFiles(scratch, pluginFiles, revision, name => ({
-  bytes: fixtureBytes(name), mode: statSync(join(root, name)).mode & 0o777,
-}));
-checkProductionTree(scratch, pluginFiles, fixtureBytes);
-const skillMarkdown = pluginFiles.filter(file => file.path.startsWith("skills/affinity-mcp/") && file.path.endsWith(".md"));
-assert.equal(skillMarkdown.length, 6);
-for (const { path, source } of skillMarkdown) {
-  assert.deepEqual(readFileSync(join(scratch, path)), fixtureBytes(source), path);
-  console.log(`PASS candidate Markdown bytes: ${path}`);
-}
+
+describe("affinity-mcp-proxy", () => {
+  test("plugin manifests, host timeouts, and production allowlist fixture match", () => {
+    assert.equal(claudeMarket.plugins.length, 1);
+    assert.equal(claudeMarket.plugins[0].source, "./");
+    assert.equal(claudeMarket.plugins[0].name, codex.name);
+    assert.equal(claude.name, codex.name);
+    assert.equal(claude.version, codex.version);
+    assert.equal(claudeMarket.plugins[0].version, codex.version);
+    assert.equal(antigravity.$schema, "https://antigravity.google/schemas/v1/plugin.json");
+    assert.equal(antigravity.name, codex.name);
+    assert.equal(antigravity.displayName, "Community Tools for Affinity by Canva");
+    assert.match(antigravity.description, /unofficial community plugin/i);
+    assert.equal(antigravity.version, codex.version);
+    assert.equal(antigravity.logo, "assets/affinity-mcp-icon.svg");
+    assert.equal(antigravity.skills, undefined);
+    assert.deepEqual(antigravity.author, codex.author);
+    assert.equal(antigravity.homepage, codex.homepage);
+    assert.equal(antigravity.repository, codex.repository);
+    assert.equal(antigravity.license, codex.license);
+    assert.ok(Array.isArray(antigravity.suggestedPrompts) && antigravity.suggestedPrompts.length > 0 && antigravity.suggestedPrompts.length <= 3);
+    assert.ok(antigravity.suggestedPrompts.every(prompt => typeof prompt === "string" && /\S/.test(prompt)));
+    const { shortDescription, brandColor } = codex.interface;
+    assert.ok(typeof shortDescription === "string" && shortDescription.trim() && [...shortDescription].length <= 30,
+      "Codex listing subtitle must contain 1 to 30 characters");
+    assert.doesNotMatch(shortDescription, /[\p{Cc}\u2028\u2029]/u,
+      "Codex listing subtitle must fit on one line and contain no control characters");
+    if (brandColor !== undefined) {
+      assert.match(brandColor, /^#[0-9a-f]{6}$/i);
+      const [red, green, blue] = brandColor.slice(1).match(/../g).map(hex => {
+        const channel = parseInt(hex, 16) / 255;
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+      assert.ok(1.05 / (luminance + 0.05) >= 2, "Codex light-theme brand color needs 2:1 contrast against white");
+    }
+    for (const key of ["support", "privacyPolicy", "termsOfService"]) {
+      const url = codex.interface[`${key}URL`];
+      assert.equal(new URL(url).protocol, "https:");
+      assert.equal(claude[`${key}Url`], url);
+    }
+    assert.equal(claudeMarket.plugins[0].privacyPolicy, claude.privacyPolicyUrl);
+    assert.equal(claudeMarket.plugins[0].termsOfService, claude.termsOfServiceUrl);
+    // ZCode uses this same index and requires an HTTPS icon URL.
+    assert.equal(new URL(claudeMarket.plugins[0].icon).protocol, "https:");
+    assert.ok(claudeMarket.plugins[0].description_i18n["zh-CN"]);
+    assert.equal(codexMarket.plugins.length, 1);
+    assert.equal(codexMarket.plugins[0].source.path, "./");
+    assert.equal(codexLaunch.tool_timeout_sec, 30);
+    assert.equal(sharedLaunch.timeout, 30_000, "Claude Code reads milliseconds");
+    assert.equal(sharedLaunch.timeoutMs, 30_000, "ZCode reads milliseconds");
+    assert.equal(antigravityLaunch.timeoutSeconds, 30, "Antigravity reads seconds");
+    assert.equal(antigravityLaunch.cwd, undefined, "Antigravity omits cwd");
+    assert.deepEqual(antigravityLaunch.args, ["${PLUGIN_ROOT}/skills/affinity-mcp/scripts/affinity-mcp-proxy.mjs"]);
+    for (const [host, launch] of [["codex", codexLaunch], ["shared", sharedLaunch], ["antigravity", antigravityLaunch]]) {
+      assert.equal(launch.command, "node", `${host} command`);
+      assert.deepEqual(launch.env, {
+        AFFINITY_MCP_BASE_URL: "http://localhost:6767",
+        AFFINITY_MCP_PROTOCOL_VERSION: "2025-11-25",
+      }, `${host} default env`);
+    }
+    pluginFiles = productionAllowlist(read, name => existsSync(join(root, name)));
+    const revision = execFileSync("git", ["rev-parse", "--verify", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+    writeProductionFiles(scratch, pluginFiles, revision, name => ({
+      bytes: fixtureBytes(name), mode: statSync(join(root, name)).mode & 0o777,
+    }));
+    checkProductionTree(scratch, pluginFiles, fixtureBytes);
+    const skillMarkdown = pluginFiles.filter(file => file.path.startsWith("skills/affinity-mcp/") && file.path.endsWith(".md"));
+    assert.equal(skillMarkdown.length, 6);
+    for (const { path, source } of skillMarkdown) {
+      assert.deepEqual(readFileSync(join(scratch, path)), fixtureBytes(source), path);
+    }
+  });
 
 // Exercise the real process boundary; no Affinity documents are touched.
 const streams = new Map();
@@ -406,8 +411,12 @@ async function handleRequest(req, res) {
     writeSse(stream, `data: {"jsonrpc":"2.0","id":${msg.id},${eol}data: "result":${JSON.stringify(result)}}${eol}${eol}`);
   }
 }
-server.listen(0, "127.0.0.1");
-await once(server, "listening");
+  before(async () => {
+    fixtureDirectory = mkdtempDisposableSync(join(tmpdir(), "affinity-mcp-test-affinity plugin-中文-$&-$'-$`-${literal}-"));
+    scratch = fixtureDirectory.path;
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+  });
 
 function upstreamReply(name, before) {
   const request = calls.slice(before).find(call => call.params?.name === name);
@@ -1624,20 +1633,36 @@ async function checkScaledDeadlines() {
   }
 }
 
-let suiteSucceeded = false;
-try {
+let completedTests = 0;
+test("local discovery and scaled deadlines", async () => {
   await checkLocalDiscovery();
   await checkScaledDeadlines();
+  completedTests++;
+});
+
+test("discovery idle release and base URL path resolution", async () => {
   await checkDiscoveryIdle();
   await checkBasePaths();
+  completedTests++;
+});
+
+test("endpoint ordering, replacement, cleanup, and shutdown", async () => {
   for (const framed of [false, true]) {
     for (const mode of ["immediate", "before-deadline", "after-deadline", "missing", "invalid-chunk", "stream-eof", "reader-throws", "stdin-eof", "SIGINT", "SIGTERM", "oversize"]) {
       await checkEndpointWait(framed, mode);
     }
     console.log(`PASS endpoint order, replacement, cleanup and shutdown (${framed ? "Content-Length" : "newline"})`);
   }
+  completedTests++;
+});
+
+test("stdio frame detection and input byte limits", async () => {
   await checkStdioDetection();
   await checkStdioLimits();
+  completedTests++;
+});
+
+test("SSE line endings and field parsing", async () => {
   await checkSseLineEndings("\r");
   await checkSseLineEndings("\n");
   await checkSseLineEndings("\r\n", true);
@@ -1647,6 +1672,10 @@ try {
     await checkSseLineEndings("\n", false, false, { eventReset: `event${suffix}`, emptyData: `data${suffix}` });
     await checkSseLineEndings("\n", false, false, { eventReset: `event${suffix}`, emptyData: `data${suffix}`, observe: true });
   }
+  completedTests++;
+});
+
+test("invalid client requests, host launches, and timeout bounds", async () => {
   await checkInvalidRequests(false);
   await checkInvalidRequests(true);
   await check(false);
@@ -1677,6 +1706,10 @@ try {
     assert.doesNotMatch(stderr, /invalid-mode/);
     assert.equal(stdout, "");
   }
+  completedTests++;
+});
+
+test("installed plugin layouts, smoke CLI, and diagnostics", async () => {
   const mockEnv = { AFFINITY_MCP_BASE_URL: `http://127.0.0.1:${server.address().port}` };
   for (const [file, value] of [
     [".codex-plugin/plugin.json", { ...codex, mcpServers: { "affinity-by-canva": { ...codexLaunch, env: { ...codexLaunch.env, ...mockEnv } } } }],
@@ -1937,16 +1970,19 @@ try {
   installedShared.mcpServers["affinity-by-canva"].command = join("${CLAUDE_PLUGIN_ROOT}", "missing", "node.exe");
   writeFileSync(sharedPath, JSON.stringify(installedShared));
   await assert.rejects(checkInstalledConnection(scratch, "shared"), /Node version/i);
+  completedTests++;
   console.log("PASS installed smoke: all configs, pagination, identity, fallback, JSON-RPC/tool errors, empty/invalid preamble, timeout and invalid launchers");
-  suiteSucceeded = true;
-} finally {
+});
+
+after(async () => {
   for (const gate of replyGates) gate.resolve();
   for (const stream of streams.values()) stream.end();
   const closed = new Promise(resolve => server.close(resolve));
   server.closeAllConnections();
   await closed;
   await Promise.all([...requestHandlers]);
-  if (suiteSucceeded) {
+  fixtureDirectory?.[Symbol.dispose]();
+  if (completedTests === 7) {
     assert.deepEqual(handlerErrors, [], "Every mock HTTP handler completed without an unobserved failure");
     const expectedPosts = [...upstreamReplies.values()].filter(record => record.expected).map(record => ({
       connection: record.connection, message: { jsonrpc: "2.0", id: record.request.id, ...record.expected },
@@ -1955,4 +1991,5 @@ try {
     const ordered = posts => posts.toSorted((left, right) => key(left).localeCompare(key(right)));
     assert.deepEqual(ordered(replyPosts), ordered(expectedPosts), "All upstream HTTP replies match exactly; notifications, duplicates and unknown IDs add none");
   }
-}
+});
+});

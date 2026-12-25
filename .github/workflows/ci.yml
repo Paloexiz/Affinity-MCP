@@ -7,6 +7,7 @@ on:
   pull_request:
     branches:
       - develop
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -21,35 +22,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '24'
           package-manager-cache: false
 
-      - name: Check docs privacy hooks
-        run: node scripts/docs-hooks.mjs check
-
-      - name: Check links and production allowlist
-        run: node scripts/check-links.mjs
-
-      - name: Check release changelogs
-        run: node scripts/build-release-changelog.mjs --check
-
-      - name: Check version declarations (static)
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="$(node -p 'JSON.parse(require("node:fs").readFileSync(".codex-plugin/plugin.json", "utf8")).version')"
-          if [[ "$version" == *-dev.* ]]; then
-            channel=development
-          else
-            channel=stable
-          fi
-          node scripts/check-version.mjs --channel "$channel"
+      - name: Run static checks
+        run: npm run check
 
   test:
     name: Tests (${{ matrix.os }}, Node ${{ matrix.node }})
@@ -64,26 +47,14 @@ jobs:
           - os: ubuntu-latest
             node: '26'
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
 
-      - name: Run unit tests
-        run: >
-          node --test
-          scripts/affinity-mcp-smoke.test.mjs
-          scripts/build-release-changelog.test.mjs
-          scripts/check-links.test.mjs
-          scripts/check-version.test.mjs
-          scripts/docs-hooks.test.mjs
-          scripts/export-production.test.mjs
-          scripts/inspection-preview.test.mjs
-          scripts/text-frame-resize.test.mjs
-
-      - name: Run proxy regression suite
-        run: node scripts/affinity-mcp-proxy.test.mjs
+      - name: Run test suite
+        run: npm test

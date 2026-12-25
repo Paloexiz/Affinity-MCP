@@ -426,7 +426,7 @@ test("Codex requires a traversable working directory before launching its relati
   }
 });
 
-test("Windows launch paths distinguish a missing drive from an equivalent drive or directory spelling", { skip: process.platform !== "win32" }, t => {
+test("Windows launch paths distinguish a missing drive from an equivalent drive or directory spelling", { skip: process.platform !== "win32" ? "Windows-only path semantics" : false }, t => {
   const { root, run } = installedPlugin(t);
   installProxy(root);
   const absolute = join(realpathSync(root), scripts, "affinity-mcp-proxy.mjs");

@@ -10,4 +10,4 @@
 ## Verification
 
 - [ ] `npm run check`
-- [ ] `npm test`
+- [ ] `npm test` (note local OS if platform-specific tests are verified by CI)

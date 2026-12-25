@@ -247,11 +247,16 @@ test("pin rendered guide destinations without rewriting Markdown examples, title
       `<a href="${path === "docs/versioning.md" ? "d&#111;cs&sol;versioning&period;md" : path}#production-content">Guide</a>`,
     ];
   }
-  function markdown(plain, dotted, escaped) {
+  function markdown(plain, dotted, escaped, entityNumeric = plain, entityNamed = plain, entityAngle = plain, entityRef = plain) {
     return [
       `[Guide](${dotted} "docs/versioning.md")`,
       `[Details](<${plain}#production-content> 'File list')`,
       `[Escaped](${escaped}#production-content "File list")`,
+      `[EntityNumeric](${entityNumeric}#production-content "docs&#47;versioning.md")`,
+      `[EntityNamed](${entityNamed}#production-content)`,
+      `[EntityAngle](<${entityAngle}#production-content>)`,
+      "[EntityRef][entity-ref]",
+      `[entity-ref]: ${entityRef}#production-content`,
       "[Read][docs/versioning.md] and [docs/versioning.md].",
       `[docs/versioning.md]: <${dotted}#production-content> "Details"`,
       `<a href="${plain}">docs/versioning.md</a>`,
@@ -260,16 +265,27 @@ test("pin rendered guide destinations without rewriting Markdown examples, title
       '<!-- <a href="docs/versioning.md">commented out</a> -->',
       "[External](https://example.org/docs/versioning.md)",
       "Mirror at ftp://example.org/archive",
+      "[Other](assets/image.png)",
       "[Other file][./docs/versioning.md]",
       "[./docs/versioning.md]: assets/image.png",
       String.raw`[AFFINITY-GUIDE-DESTINATION.MD]: affinity-guide-destination\.md`,
       "[AFFINITYVERSIONINGLINKPROBE]: assets/image.png",
       "`[Example](./docs/versioning.md)`",
+      "`[Example](docs&#47;versioning.md)`",
       "```md\n[Example](docs/versioning.md)\n```",
     ].join("\n\n") + "\n";
   }
-  const original = markdown("docs/versioning.md", "./docs/versioning.md", String.raw`\.\/docs\/versioning\.md`);
+  const original = markdown(
+    "docs/versioning.md",
+    "./docs/versioning.md",
+    String.raw`\.\/docs\/versioning\.md`,
+    "docs&#47;versioning.md",
+    "d&#111;cs&#x2F;versioning&period;md",
+    "./docs&sol;versioning.md",
+    "docs&#47;versioning.md",
+  );
   for (const path of ["README.md", "README.zh-cn.md"]) write(path, original);
+  assert.equal(checkLinks(root).ok, true);
   const sha = commit();
   exportProduction(root, sha, out);
   const pinned = `https://github.com/example/plugin/blob/${sha}/docs/versioning.md`;
@@ -277,7 +293,11 @@ test("pin rendered guide destinations without rewriting Markdown examples, title
     assert.equal(readFileSync(join(out, path), "utf8"), markdown(pinned, pinned, pinned));
     assert.equal(readFileSync(join(root, path), "utf8"), original);
   }
-  for (const markup of [...guideMarkup("docs/versioning.md"), ...["<?layout>", "<![CDATA[layout>"].map(prefix => `${prefix}\n<a href="docs/versioning.md">Guide</a>`)]) {
+  for (const markup of [
+    ...guideMarkup("docs/versioning.md"),
+    "[Guide](docs&#47;versioning.md)",
+    ...["<?layout>", "<![CDATA[layout>"].map(prefix => `${prefix}\n<a href="docs/versioning.md">Guide</a>`),
+  ]) {
     writeFileSync(join(out, "README.md"), `[Pinned](${pinned})\n\n${markup}\n`);
     assert.throws(() => checkProductionTree(out, entries, root), /Production link requires a development file/);
   }

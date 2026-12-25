@@ -920,3 +920,48 @@ test("partial clones fail when only the Antigravity manifest blob is missing wit
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("legacy merged bilingual changelogs map level-three categories without relaxing dated groups", t => {
+  const root = fixture(t);
+  const pairs = [
+    ["Added", "新增"],
+    ["Changed", "变更"],
+    ["Fixed", "修复"],
+    ["Deprecated", "废弃"],
+    ["Removed", "移除"],
+    ["Security", "安全"],
+  ];
+  const enBody = pairs.map(([en]) => `### ${en}\n\n- Entry.`).join("\n\n");
+  const zhBody = pairs.map(([, zh]) => `### ${zh}\n\n- 条目。`).join("\n\n");
+  write(root, files("0.6.0"));
+  for (const heading of ["## [0.6.0] - 2026-12-07", "## [0.6.0](release) - 2026-12-07", "## **[0.6.0]** - 2026-12-07"]) {
+    write(root, {
+      "CHANGELOG.md": `# Affinity MCP Changelog\n\n${heading}\n\n${enBody}\n`,
+      "CHANGELOG.zh-cn.md": `# Affinity MCP 更新日志\n\n${heading}\n\n${zhBody}\n`,
+    });
+    assert.equal(checkRepository(root, { channel: "stable" }).version, "0.6.0", heading);
+  }
+  for (const badZh of [zhBody.replace("### 修复", "### 变更"), zhBody.replace("### 修复", "#### 修复")]) {
+    write(root, {
+      "CHANGELOG.md": `# Affinity MCP Changelog\n\n## [0.6.0] - 2026-12-07\n\n${enBody}\n`,
+      "CHANGELOG.zh-cn.md": `# Affinity MCP 更新日志\n\n## [0.6.0] - 2026-12-07\n\n${badZh}\n`,
+    });
+    assert.throws(() => checkRepository(root, { channel: "stable" }), /Bilingual CHANGELOG/);
+  }
+  write(root, files("0.6.1"));
+  write(root, {
+    "CHANGELOG.md": "# Affinity MCP Changelog\n\n## 2026-12-14\n\n### 0.6.1\n\n#### Fixed\n\n- Fix.\n\n## [0.6.0] - 2026-12-07\n\n### Fixed\n\n- Legacy fix.\n\n## 2026-10-27\n\n### 0.5.4\n\n#### Changed\n\n- Earlier.\n",
+    "CHANGELOG.zh-cn.md": "# Affinity MCP 更新日志\n\n## 2026-12-14\n\n### 0.6.1\n\n#### 修复\n\n- 修复。\n\n## [0.6.0] - 2026-12-07\n\n### 修复\n\n- 旧修复。\n\n## 2026-10-27\n\n### 0.5.4\n\n#### 变更\n\n- 更早。\n",
+  });
+  assert.equal(checkRepository(root, { channel: "stable" }).version, "0.6.1");
+  for (const [en, zh] of [
+    ["# Affinity MCP Changelog\n\n## 2026-12-07\n\n### 0.6.0\n\n### Fixed\n\n- Fix.\n",
+     "# Affinity MCP 更新日志\n\n## 2026-12-07\n\n### 0.6.0\n\n### 修复\n\n- 修复。\n"],
+    ["# Affinity MCP Changelog\n\n## [0.6.0] - 2026-12-07\n\n### Fixed\n\n- Legacy.\n\n## 2026-10-27\n\n### 0.5.4\n\n### Fixed\n\n- Dated.\n",
+     "# Affinity MCP 更新日志\n\n## [0.6.0] - 2026-12-07\n\n### 修复\n\n- 旧。\n\n## 2026-10-27\n\n### 0.5.4\n\n### 修复\n\n- 日期。\n"],
+  ]) {
+    write(root, files("0.6.0"));
+    write(root, { "CHANGELOG.md": en, "CHANGELOG.zh-cn.md": zh });
+    assert.throws(() => checkRepository(root, { channel: "stable" }), /Bilingual CHANGELOG/);
+  }
+});

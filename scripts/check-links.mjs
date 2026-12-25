@@ -67,6 +67,10 @@ class CheckedTokenizer extends Tokenizer {
   }
 }
 
+function decodeMarkdownHref(href) {
+  return href.replace(/&(?:#\d{1,7}|#[Xx][\da-fA-F]{1,6}|[a-zA-Z][\da-zA-Z]*);/g, decodeHTMLAttribute);
+}
+
 function documentReferences(text, source) {
   const links = [], renderedLinks = [], anchors = new Set(), headingSuffixes = new Map();
   function addHeading(token) {
@@ -109,12 +113,12 @@ function documentReferences(text, source) {
         continue;
       }
       if (token.type === "image") {
-        if (!inlineState.links?.rawTag) links.push(token.href);
+        if (!inlineState.links?.rawTag) links.push(decodeMarkdownHref(token.href));
         continue; // The description is rendered as plain alt text.
       }
       if (!inlineState.links?.rawTag) {
         if (token.type === "missingReference") fail("Unresolved link reference: " + token.label + ".");
-        if (token.type === "link" && token.raw.startsWith("[")) links.push(token.href);
+        if (token.type === "link" && token.raw.startsWith("[")) links.push(decodeMarkdownHref(token.href));
         if ((token.type === "codespan" && token.raw.includes("\n")) ||
           (token.type === "text" && !token.tokens && token.raw.includes("`"))) {
           fail("Unmatched or multiline inline code is unsupported; use fenced code.");
@@ -206,7 +210,7 @@ export function pinReadmeVersioningLinks(markdown, source, url) {
   let probe = "affinityversioninglinkprobe";
   const folded = markdown.toLowerCase(); // Markdown reference labels are case-insensitive.
   while (folded.includes(probe) || original.some(href => pathOf(href) === probe)) probe += "x";
-  // Match Markdown escapes and the actual entity spellings present in HTML destinations.
+  // Match Markdown escapes and the actual entity spellings present in destinations.
   const entities = new Map();
   for (const [raw] of markdown.matchAll(/&(?:#(?:x[\da-f]+|\d+)|[a-z][\da-z]*);?/gi)) {
     const char = decodeHTMLAttribute(raw);

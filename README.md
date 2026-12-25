@@ -27,12 +27,12 @@ Turning on **Enable Affinity MCP** in Affinity Settings only starts a local HTTP
 - **Sample-tested Skill workflows and known limits**: Because Affinity's MCP exposes a general scripting gateway rather than individual design tools, raw connections are prone to trial-and-error and destructive mistakes. The bundled Skill and references organize sample-tested workflows for typography, page geometry, and exports alongside documented pitfalls and limits (such as unsaved-work loss on async close, clearing a text flow when unlinking the front frame, and bleed or overflow checks).
 - **Non-destructive local helpers**: Includes a read-only [connection smoke test](#check-a-real-installed-connection) script and a standalone Bleed/Trim/Margin [inspection preview guide](skills/affinity-mcp/references/inspection-preview.md) for troubleshooting and layout checks.
 
-| | Built-in Affinity MCP alone | UI / AppleScript automation MCP | Affinity MCP (this plugin) |
+| | Built-in MCP only | UI automation MCP | Affinity MCP (this plugin) |
 | --- | --- | --- | --- |
-| Control path | Local `http://localhost:6767/sse` + Affinity JS SDK | Simulated menus, clicks, and screenshots | Official `http://localhost:6767/sse` + Affinity JS SDK |
-| Output & precision | Native layers and `.af` documents via scripts | Screen-dependent UI actions | Direct SDK access to layers, text frames, geometry, and exports |
-| Client setup | Manual setup; no bundled stdio proxy | Separate bridge or automation server | Ready-to-use manifests for Codex, Claude Code, ZCode, and Antigravity + zero-dependency Node.js stdio proxy |
-| Workflow guidance | Raw scripting gateway and SDK docs | Varies by server | Bundled Skill and references with sample-tested recipes, safety gates, and documented SDK limits |
+| Interface | Local Affinity MCP + JS SDK | Simulated clicks and screenshots | Local Affinity MCP + JS SDK |
+| Precision | Native layers and `.af` documents | Depends on UI state and coordinates | Native layers, text, layout, and exports |
+| Setup | Manual setup, no stdio proxy | Separate bridge or automation server | 4 client configs + zero-dependency proxy |
+| Guidance | Raw scripting gateway and docs only | Varies by server | Bundled Skill, tested recipes, and limits |
 
 <a id="quick-start"></a>
 <a id="get-started"></a>

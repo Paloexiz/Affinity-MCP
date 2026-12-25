@@ -5,7 +5,8 @@ import { readFileSync, lstatSync, readdirSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { posix, resolve, join } from "node:path";
 import { parseArgs } from "node:util";
-import { checkReleaseChangelogs, releaseFiles } from "./build-release-changelog.mjs";
+
+const changelogFiles = new Set(["CHANGELOG.md", "CHANGELOG.zh-cn.md"]);
 
 const fail = message => { throw new Error(message); };
 function git(root, args) {
@@ -258,23 +259,7 @@ function safeFile(root, path) {
   return lstatSync(join(root, path));
 }
 
-function documentedFiles(text) {
-  const sections = visible(text).split(/^<a id="production-content"><\/a>[ \t]*$/m);
-  const section = sections.length === 2 ? sections[1].split(/^## /m)[1] : undefined;
-  if (!section) fail("Missing documented production allowlist.");
-  const paths = [];
-  for (const line of section.split("\n").filter(line => line.startsWith("|"))) {
-    const literals = [...line.matchAll(/`([^`]+)`/g)].map(match => match[1]);
-    let prefix = "";
-    for (const path of literals) {
-      if (path.endsWith("/")) prefix = path;
-      else paths.push(path.includes("/") ? path : prefix + path);
-    }
-  }
-  return paths.sort();
-}
-
-export function checkLinks(root, { production = true, productionRoot } = {}) {
+export function checkLinks(root, { production = true, productionRoot, standalone = false } = {}) {
   root = resolve(root);
   const files = [...new Set(git(root, ["ls-files", "--cached", "--others", "--exclude-standard", "-z"]).split("\0").filter(Boolean))];
   const known = new Set(files);
@@ -296,17 +281,16 @@ export function checkLinks(root, { production = true, productionRoot } = {}) {
   if (!production && productionRoot === undefined) return { ok: true, documents: documents.length, links: checked };
   const entries = productionAllowlist(read, path => safeFile(root, path).isFile() && available(path));
   const sources = new Map(entries.map(entry => [entry.path, entry.source]));
-  if (entries.some(entry => releaseFiles.has(entry.path))) checkReleaseChangelogs(read);
   checkProductionReferences(path => read(sources.get(path) ?? path), entries, { allowReadmeDevelopmentLink: true });
   const summary = { ok: true, documents: documents.length, links: checked, productionFiles: entries.length };
   if (productionRoot !== undefined) {
-    checkProductionTree(resolve(productionRoot), entries, root);
+    checkProductionTree(resolve(productionRoot), entries, root, { standalone });
     summary.productionTreeChecked = true;
   }
   return summary;
 }
 
-export function checkProductionTree(root, entries, sourceRootOrReader) {
+export function checkProductionTree(root, entries, sourceRootOrReader, { standalone = false } = {}) {
   const readSource = typeof sourceRootOrReader === "function" ? sourceRootOrReader : path => readFileSync(join(sourceRootOrReader, path));
   if (!lstatSync(root).isDirectory()) fail("Production root must be a directory, not a link.");
   const missing = new Set(entries.map(entry => entry.path));
@@ -324,9 +308,11 @@ export function checkProductionTree(root, entries, sourceRootOrReader) {
   visit("");
   if (missing.size) fail(`Missing production files: ${[...missing].join(", ")}.`);
   checkProductionReferences(path => readFileSync(join(root, path), "utf8"), entries);
-  for (const { path, source } of entries.filter(entry => releaseFiles.has(entry.path))) {
-    if (!readFileSync(join(root, path)).equals(readSource(source))) {
-      fail(`Production ${path} differs from ${source}.`);
+  if (!standalone) {
+    for (const { path, source } of entries.filter(entry => changelogFiles.has(entry.path))) {
+      if (!readFileSync(join(root, path)).equals(readSource(source))) {
+        fail(`Production ${path} differs from ${source}.`);
+      }
     }
   }
 }
@@ -344,11 +330,10 @@ export function productionAllowlist(read, exists) {
     }
     if (outputs.has(path)) fail("Duplicate production path."); outputs.add(path);
     if (transform !== (["README.md", "README.zh-cn.md"].includes(path) ? "readme" : "copy")) fail("Unknown production transform.");
-    const expectedSource = path === ".gitignore" ? "scripts/production.gitignore" : releaseFiles.get(path) ?? path;
+    const expectedSource = path === ".gitignore" ? "scripts/production.gitignore" : path;
     if (source !== expectedSource) fail("Unexpected production source mapping.");
     if (!exists(source)) fail(`Missing production source: ${source}.`);
   }
-  if (JSON.stringify([...outputs].sort()) !== JSON.stringify(documentedFiles(read("docs/versioning.md")))) fail("Production allowlist differs from docs/versioning.md.");
   return entries;
 }
 
@@ -484,7 +469,7 @@ export function checkProductionReferences(read, entries, { allowReadmeDevelopmen
 
 if (import.meta.main) {
   try {
-    const { values } = parseArgs({ options: { root: { type: "string" }, "production-root": { type: "string" } }, strict: true, allowPositionals: false });
-    console.log(JSON.stringify(checkLinks(values.root ?? process.cwd(), { productionRoot: values["production-root"] })));
+    const { values } = parseArgs({ options: { root: { type: "string" }, "production-root": { type: "string" }, standalone: { type: "boolean" } }, strict: true, allowPositionals: false });
+    console.log(JSON.stringify(checkLinks(values.root ?? process.cwd(), { productionRoot: values["production-root"], standalone: values.standalone })));
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

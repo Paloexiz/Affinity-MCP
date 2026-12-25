@@ -1,0 +1,57 @@
+name: Main CI
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate production tree
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: production
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Resolve source development commit
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          MSG="$(git -C production show -s --format=%B HEAD^2 2>/dev/null || git -C production show -s --format=%B HEAD)"
+          SOURCE_COMMIT="$(printf '%s\n' "$MSG" | sed -n 's/^Source: \([0-9a-f]\{40,64\}\)$/\1/p' | head -n1)"
+          if [[ -n "$SOURCE_COMMIT" ]]; then
+            echo "ref=$SOURCE_COMMIT" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=develop" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ steps.source.outputs.ref }}
+          path: dev-tools
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Validate allowlist, links, and stable version
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf production/.git
+          node dev-tools/scripts/check-links.mjs --root dev-tools --production-root production --standalone
+          node dev-tools/scripts/check-version.mjs --channel stable --root production

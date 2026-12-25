@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 const CLIENT_PROTOCOL_VERSION = "2025-11-25";
+const PROXY_VERSION = "0.7.0-dev.2";
 const AFFINITY_BASE_URL = process.env.AFFINITY_MCP_BASE_URL || "http://localhost:6767";
 const AFFINITY_PROTOCOL_VERSION =
   process.env.AFFINITY_MCP_PROTOCOL_VERSION || "2025-11-25";
@@ -265,7 +266,7 @@ class AffinitySseClient {
     const initialized = await this.request("initialize", {
       protocolVersion: AFFINITY_PROTOCOL_VERSION,
       capabilities: {},
-      clientInfo: { name: "affinity-mcp-proxy", version: "0.7.0-dev.2" },
+      clientInfo: { name: "affinity-mcp-proxy", version: PROXY_VERSION },
     }, remaining(deadline, "post", "initialize"));
     controller.signal.throwIfAborted();
     if (typeof initialized.protocolVersion !== "string" || !isObject(initialized.capabilities) ||
@@ -630,18 +631,18 @@ function receive(rawMessage) {
   handleMessage(message).catch(err => sendError(message.id, -32603, err.message));
 }
 
-process.stdin.on("end", async () => {
-  await affinity.close();
+process.stdin.on("end", () => {
+  affinity.close();
   if (!process.exitCode) process.exit(0);
 });
 
-process.on("SIGINT", async () => {
-  await affinity.close();
+process.on("SIGINT", () => {
+  affinity.close();
   process.exit(0);
 });
 
-process.on("SIGTERM", async () => {
-  await affinity.close();
+process.on("SIGTERM", () => {
+  affinity.close();
   process.exit(0);
 });
 
@@ -693,7 +694,7 @@ async function handleMessage(message) {
         sendResult(message.id, {
           protocolVersion: CLIENT_PROTOCOL_VERSION,
           capabilities: { tools: {} },
-          serverInfo: { name: "affinity-mcp", version: "0.7.0-dev.2" },
+          serverInfo: { name: "affinity-mcp", version: PROXY_VERSION },
           ...(message.params._meta?.["affinity-mcp/compareCatalog"] === true && {
             _meta: { "affinity-mcp/discovery": DISCOVERY_MODE, "affinity-mcp/staticTools": STATIC_TOOLS },
           }),

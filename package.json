@@ -1,0 +1,18 @@
+{
+  "name": "affinity-mcp-dev",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.20.0"
+  },
+  "scripts": {
+    "check": "npm run check:privacy && npm run check:links && npm run check:version",
+    "check:privacy": "node scripts/check-privacy.mjs",
+    "check:links": "node scripts/check-links.mjs",
+    "check:version": "node scripts/check-version.mjs",
+    "check:version:stable": "node scripts/check-version.mjs --channel stable",
+    "test": "node --test \"scripts/*.test.mjs\"",
+    "version:set": "node scripts/set-version.mjs",
+    "export:production": "node scripts/export-production.mjs"
+  }
+}

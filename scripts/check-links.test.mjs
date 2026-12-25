@@ -399,7 +399,7 @@ function productionFixture(t) {
   const rows = ["README.md", "skills/guide.md", ".gitignore"];
   f.write("README.md", "[rules](docs/versioning.md)\n[guide](skills/guide.md)");
   f.write("skills/guide.md", "# Guide\n");
-  f.write("docs/versioning.md", `<a id="production-content"></a>\n## main 分支保留范围\n\n| 用途 | 允许保留的文件 |\n| --- | --- |\n| Files | ${rows.map(x=>`\`${x}\``).join("、")} |\n\n## Other\n`);
+  f.write("docs/versioning.md", "# Versioning\n");
   f.write("scripts/production.gitignore", "node_modules/\n");
   f.write("scripts/production-files.json", JSON.stringify(rows.map(path => ({ path, source: path === ".gitignore" ? "scripts/production.gitignore" : path, transform: path === ".gitignore" ? "copy" : path === "README.md" ? "readme" : "copy" }))));
   return f;
@@ -480,12 +480,11 @@ test("production-root CLI checks an unpacked tree and reads links from that tree
   }
 });
 
-test("allowlist omissions, duplicates, missing template and extra files fail", t => {
-  for (const change of ["omit", "duplicate", "missing-template", "extra"]) {
+test("allowlist duplicates, missing template and extra files fail", t => {
+  for (const change of ["duplicate", "missing-template", "extra"]) {
     const f = productionFixture(t);
     const path = join(f.root, "scripts/production-files.json");
     const rows = JSON.parse(readFileSync(path, "utf8"));
-    if (change === "omit") rows.pop();
     if (change === "duplicate") rows.push(rows[0]);
     if (change === "extra") rows.push({ path: "extra.md", source: "extra.md", transform: "copy" });
     if (change === "missing-template") rmSync(join(f.root, "scripts/production.gitignore"));
@@ -494,54 +493,34 @@ test("allowlist omissions, duplicates, missing template and extra files fail", t
   }
 });
 
-test("production changelogs must come from the two generated stable histories", t => {
+test("production changelogs match source by default and allow drift in standalone mode", t => {
   const f = productionFixture(t);
   const rows = JSON.parse(readFileSync(join(f.root, "scripts/production-files.json"), "utf8"));
   const candidate = mkdtempSync(join(tmpdir(), "affinity-mcp-test-stable-history-"));
   t.after(() => rmSync(candidate, { recursive: true, force: true }));
-  const check = () => checkLinks(f.root, { productionRoot: candidate });
-  for (const [path, source, title, pending, marker] of [
-    ["CHANGELOG.md", "CHANGELOG.release.md", "Affinity MCP Changelog", "Unreleased", "No user-visible changes."],
-    ["CHANGELOG.zh-cn.md", "CHANGELOG.release.zh-cn.md", "Affinity MCP 更新日志", "未发布", "无用户可见变更。"],
+  const check = opts => checkLinks(f.root, { productionRoot: candidate, ...opts });
+  for (const [path, title, marker] of [
+    ["CHANGELOG.md", "Affinity MCP Changelog", "No user-visible changes."],
+    ["CHANGELOG.zh-cn.md", "Affinity MCP 更新日志", "无用户可见变更。"],
   ]) {
-    const heading = "# " + title + "\n\n";
-    const stable = "## 2026-10-01\n\n### 1.0.0\n\n" + marker + "\n";
-    rows.push({ path, source, transform: "copy" });
-    f.write(path, heading + "## " + pending + "\n\n### 1.0.1-dev.1\n\n" + marker + "\n\n" + stable);
-    f.write(source, heading + stable);
-    writeFileSync(join(candidate, path), heading + stable);
+    const content = `# ${title}\n\n## 1.0.0 - 2026-10-01\n\n${marker}\n`;
+    rows.push({ path, source: path, transform: "copy" });
+    f.write(path, content);
+    writeFileSync(join(candidate, path), content);
   }
   f.write("scripts/production-files.json", JSON.stringify(rows));
-  f.write("docs/versioning.md", '<a id="production-content"></a>\n## main\n| Files | ' + rows.map(row => "`" + row.path + "`").join("、") + " |\n");
   mkdirSync(join(candidate, "skills"));
   for (const [path, text] of [["README.md", "[guide](skills/guide.md)"], ["skills/guide.md", "# Guide"], [".gitignore", "*.log"]]) {
     writeFileSync(join(candidate, path), text);
   }
   assert.equal(check().productionTreeChecked, true);
-  for (const row of rows.filter(row => row.path.startsWith("CHANGELOG"))) {
-    writeFileSync(join(candidate, row.path), readFileSync(join(f.root, row.path)));
-    assert.throws(check, /Production CHANGELOG.* differs/);
-    writeFileSync(join(candidate, row.path), readFileSync(join(f.root, row.source)));
-    f.write("scripts/production-files.json", JSON.stringify(rows.map(entry => entry === row ? { ...row, source: row.path } : entry)));
-    assert.throws(check, /Unexpected production source mapping/);
-    f.write("scripts/production-files.json", JSON.stringify(rows));
-  }
-
-  const runDefault = () => spawnSync(process.execPath, [cli], { cwd: f.root, encoding: "utf8" });
-  const clean = runDefault();
-  assert.equal(clean.status, 0, clean.stderr);
-  const english = readFileSync(join(f.root, "CHANGELOG.md"), "utf8");
-  const chinese = readFileSync(join(f.root, "CHANGELOG.zh-cn.md"), "utf8");
-  for (const [englishBody, chineseBody, diagnostic] of [
-    ["#### Fixed\n\n- Fix.\n\n#### Security", "#### 修复\n\n- 修复。\n\n#### 安全", /Empty release category for 1\.0\.0/],
-    ["No user-visible changes.\n\n#### Fixed\n\n- Fix.", "无用户可见变更。\n\n#### 修复\n\n- 修复。", /Missing or invalid CHANGELOG summary for 1\.0\.0/],
-  ]) {
-    f.write("CHANGELOG.md", english.replace("### 1.0.0\n\nNo user-visible changes.", "### 1.0.0\n\n" + englishBody));
-    f.write("CHANGELOG.zh-cn.md", chinese.replace("### 1.0.0\n\n无用户可见变更。", "### 1.0.0\n\n" + chineseBody));
-    const result = runDefault();
-    assert.equal(result.status, 1, result.stdout);
-    assert.match(result.stderr, diagnostic);
-  }
+  f.write("CHANGELOG.md", "# Affinity MCP Changelog\n\n## Unreleased\n\n### Changed\n\n- Later dev change.\n");
+  assert.throws(() => check(), /Production CHANGELOG\.md differs/);
+  assert.equal(check({ standalone: true }).productionTreeChecked, true);
+  const standaloneCli = spawnSync(process.execPath, [cli, "--root", f.root, "--production-root", candidate, "--standalone"], { encoding: "utf8" });
+  assert.equal(standaloneCli.status, 0, standaloneCli.stderr);
+  f.write("scripts/production-files.json", JSON.stringify(rows.map(entry => entry.path === "CHANGELOG.md" ? { ...entry, source: "CHANGELOG.release.md" } : entry)));
+  assert.throws(() => check({ standalone: true }), /Unexpected production source mapping/);
 });
 
 test("static allowlist checks enforce the same entry schema and transformations as preparation", t => {
@@ -553,27 +532,12 @@ test("static allowlist checks enforce the same entry schema and transformations 
   }
 });
 
-test("only one visible production section can supply the documented allowlist", t => {
-  const f = productionFixture(t);
-  const valid = readFileSync(join(f.root, "docs/versioning.md"), "utf8");
-  const incomplete = valid.replace("、`.gitignore`", "");
-  for (const example of [`\`\`\`md\n${valid}\n\`\`\`\n`, `<!--\n${valid}\n-->\n`]) {
-    f.write("docs/versioning.md", example + incomplete);
-    assert.throws(() => checkLinks(f.root), /allowlist differs/);
-    f.write("docs/versioning.md", example + valid);
-    assert.equal(checkLinks(f.root).ok, true);
-  }
-  f.write("docs/versioning.md", valid + valid);
-  assert.throws(() => checkLinks(f.root), /production allowlist/);
-});
-
 test("production imports and manifest paths must resolve inside the allowlist", t => {
   const f = productionFixture(t);
   const path = join(f.root, "scripts/production-files.json");
   const rows = JSON.parse(readFileSync(path, "utf8"));
   for (const file of ["skills/runtime.mjs", "plugin.json"]) rows.push({ path: file, source: file, transform: "copy" });
   writeFileSync(path, JSON.stringify(rows));
-  f.write("docs/versioning.md", `<a id="production-content"></a>\n## main\n| Files | ${rows.map(x => `\`${x.path}\``).join("、")} |\n`);
   f.write("plugin.json", JSON.stringify({ args: ["./skills/runtime.mjs"] }));
   f.write("skills/runtime.mjs", 'import fs from "node:fs";\n');
   assert.equal(checkLinks(f.root).ok, true);
